@@ -1,0 +1,23 @@
+/// ملف الإعدادات المركزية لتطبيق "السكينة - تلاوات قرآنية".
+/// يمكنك تعديل اسم حساب GitHub أو اسم المستودع من هنا فقط لتغيير مصدر التحديثات.
+class AppConfig {
+  AppConfig._();
+
+  static const String appName = 'السكينة';
+  static const String appFullTitle = 'السكينة - تلاوات قرآنية';
+
+  /// إعدادات مستودع GitHub Releases للتحديث المباشر داخل التطبيق.
+  static const String githubOwner = 'z4all2011-cpu';
+  static const String githubRepo = 'AlSakeenah';
+
+  static String get latestReleaseApiUrl =>
+      'https://api.github.com/repos/$githubOwner/$githubRepo/releases/latest';
+
+  static String get releasesPageUrl =>
+      'https://github.com/$githubOwner/$githubRepo/releases';
+
+  static const String userAgent = 'AlSakeenah-Android-App';
+
+  /// كلمة البحث المفضلة لاختيار ملف الـ APK الأنسب عند وجود عدة ملفات split-per-abi.
+  static const String preferredAbiKeyword = 'arm64';
+}

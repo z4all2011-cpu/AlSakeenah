@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Deep emerald octagonal badge -->
+    <path
+        android:fillColor="#0F5132"
+        android:pathData="M54,8 L86.5,21.5 L100,54 L86.5,86.5 L54,100 L21.5,86.5 L8,54 L21.5,21.5 Z" />
+
+    <!-- Subtle warm gold inner frame -->
+    <path
+        android:strokeColor="#D4AF6A"
+        android:strokeWidth="1.8"
+        android:fillColor="#00000000"
+        android:pathData="M54,15 L81.6,26.4 L93,54 L81.6,81.6 L54,93 L26.4,81.6 L15,54 L26.4,26.4 Z" />
+
+    <!-- Minimalist golden crescent above the Quran -->
+    <path
+        android:fillColor="#E3C17A"
+        android:pathData="M58.5,26.5 C53.5,27.2 50,31.4 50.6,36.2 C51.1,40.3 54.4,43.3 58.5,43.5 C54.1,44.7 49.3,42.3 47.6,37.9 C45.8,33.2 48.1,27.9 52.8,26.1 C54.7,25.4 56.7,25.6 58.5,26.5 Z" />
+
+    <!-- Minimalist open Quran book in warm gold -->
+    <path
+        android:fillColor="#E3C17A"
+        android:pathData="M52.5,51 C46.5,48.5 39,48.5 33,50.8 L33,73.5 C39,71.2 46.5,71.2 52.5,73.8 Z" />
+    <path
+        android:fillColor="#D4AF6A"
+        android:pathData="M55.5,51 C61.5,48.5 69,48.5 75,50.8 L75,73.5 C69,71.2 61.5,71.2 55.5,73.8 Z" />
+</vector>
