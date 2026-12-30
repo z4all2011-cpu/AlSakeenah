@@ -1,11 +1,11 @@
 import '../models/reciter.dart';
 
 /// ملف إعدادات القراء وروابط البث الصوتي المباشر (MP3).
-/// يمكنك تعديل الروابط أو إضافة قراء جدد بسهولة من هذا الملف فقط.
 ///
-/// جميع الروابط التالية تم التحقق من صلاحيتها (200 audio/mpeg) من خوادم mp3quran.net
-/// بصيغة 001.mp3 .. 114.mp3 (المصحف الكامل 114 سورة)، مع ربط معرّفات التوقيت الدقيق
-/// للآيات (api.quran.com) للقراء المدعومين، والتتبع التناسبي الذكي لبقية القراء.
+/// - القراء أصحاب التوقيت الدقيق (`quranComRecitationId`) مربوطون مباشرة بملفاتهم المتطابقة
+///   مع توقيتات `api.quran.com` على `download.quranicaudio.com` لضمان تتبع دقيق بالملي ثانية بدون أي إزاحة.
+/// - القراء الآخرون مربوطون بـ `cdn.mp3quran.net` مع دعم الصوت المنفصل لكل آية عبر `everyayah.com`.
+/// - جميع الروابط (السور الكاملة ومجلدات EveryAyah) تم التحقق من صلاحيتها عملياً (`200 audio/mpeg`).
 class RecitersConfig {
   RecitersConfig._();
 
@@ -35,8 +35,11 @@ class RecitersConfig {
       riwayah: 'حفص عن عاصم',
       style: 'مرتل',
       country: 'الحرم المكي',
-      streamBaseUrl: 'https://cdn.mp3quran.net/audio/abdulrahman-sudais/r1/',
+      streamBaseUrl:
+          'https://download.quranicaudio.com/qdc/abdurrahmaan_as_sudais/murattal/',
+      useUnpaddedSurahNumber: true,
       quranComRecitationId: 3,
+      everyAyahFolder: 'Abdurrahmaan_As-Sudais_192kbps',
     ),
     Reciter(
       id: 'mishary_rashid_alafasy',
@@ -45,8 +48,11 @@ class RecitersConfig {
       riwayah: 'حفص عن عاصم',
       style: 'مرتل',
       country: 'الكويت',
-      streamBaseUrl: 'https://cdn.mp3quran.net/audio/mishary-alafasy/r1/',
+      streamBaseUrl:
+          'https://download.quranicaudio.com/qdc/mishari_al_afasy/murattal/',
+      useUnpaddedSurahNumber: true,
       quranComRecitationId: 7,
+      everyAyahFolder: 'Alafasy_128kbps',
     ),
     Reciter(
       id: 'maher_al_muaiqly',
@@ -56,6 +62,7 @@ class RecitersConfig {
       style: 'مرتل',
       country: 'الحرم المكي',
       streamBaseUrl: 'https://cdn.mp3quran.net/audio/maher-muaiqly/r1/',
+      everyAyahFolder: 'MaherAlMuaiqly128kbps',
     ),
     Reciter(
       id: 'yasser_al_dosari',
@@ -65,6 +72,7 @@ class RecitersConfig {
       style: 'مرتل',
       country: 'الحرم المكي',
       streamBaseUrl: 'https://cdn.mp3quran.net/audio/yasser-dosari/r1/',
+      everyAyahFolder: 'Yasser_Ad-Dussary_128kbps',
     ),
     Reciter(
       id: 'saad_al_ghamdi',
@@ -74,6 +82,7 @@ class RecitersConfig {
       style: 'مرتل',
       country: 'السعودية',
       streamBaseUrl: 'https://cdn.mp3quran.net/audio/saad-ghamdi/r1/',
+      everyAyahFolder: 'Ghamadi_40kbps',
     ),
     Reciter(
       id: 'abdulbasit_abdulsamad_mujawwad',
@@ -82,8 +91,11 @@ class RecitersConfig {
       riwayah: 'حفص عن عاصم',
       style: 'مجود',
       country: 'مصر',
-      streamBaseUrl: 'https://cdn.mp3quran.net/audio/abdulbasit-abdulsamad/r1/',
+      streamBaseUrl:
+          'https://download.quranicaudio.com/qdc/abdul_baset/mujawwad/',
+      useUnpaddedSurahNumber: true,
       quranComRecitationId: 1,
+      everyAyahFolder: 'Abdul_Basit_Mujawwad_128kbps',
     ),
     Reciter(
       id: 'abdulbasit_abdulsamad_murattal',
@@ -92,8 +104,11 @@ class RecitersConfig {
       riwayah: 'حفص عن عاصم',
       style: 'مرتل',
       country: 'مصر',
-      streamBaseUrl: 'https://cdn.mp3quran.net/audio/abdulbasit-abdulsamad/r3/',
+      streamBaseUrl:
+          'https://download.quranicaudio.com/qdc/abdul_baset/murattal/',
+      useUnpaddedSurahNumber: true,
       quranComRecitationId: 2,
+      everyAyahFolder: 'Abdul_Basit_Murattal_192kbps',
     ),
     Reciter(
       id: 'mahmoud_khalil_al_hussary',
@@ -102,8 +117,11 @@ class RecitersConfig {
       riwayah: 'حفص عن عاصم',
       style: 'مرتل',
       country: 'مصر',
-      streamBaseUrl: 'https://cdn.mp3quran.net/audio/mahmoud-husary/r1/',
+      streamBaseUrl:
+          'https://download.quranicaudio.com/qdc/khalil_al_husary/murattal/',
+      useUnpaddedSurahNumber: true,
       quranComRecitationId: 6,
+      everyAyahFolder: 'Husary_128kbps',
     ),
   ];
 

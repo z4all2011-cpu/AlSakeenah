@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import '../config/reciters_config.dart';
 import '../data/surahs_data.dart';
+import '../models/reading_position.dart';
 import '../models/recent_play.dart';
 import '../models/reciter.dart';
 import '../models/surah.dart';
@@ -21,13 +22,19 @@ class LibraryProvider extends ChangeNotifier {
   Set<int> _offlineAvailableSurahs = {};
   final Map<String, double> _downloadProgress = {};
   double _quranFontSize;
+  ReadingPosition? _lastReadingPosition;
+  Map<int, ReadingPosition> _perSurahReadingPositions;
+  List<AyahBookmark> _ayahBookmarks;
 
   LibraryProvider(this._storage, this._repository)
       : _selectedReciter = RecitersConfig.findById(_storage.selectedReciterId),
         _favorites = _storage.favoriteSurahNumbers,
         _recentPlays = _storage.recentPlays,
         _localFolders = _storage.localFolders,
-        _quranFontSize = _storage.quranFontSize {
+        _quranFontSize = _storage.quranFontSize,
+        _lastReadingPosition = _storage.lastReadingPosition,
+        _perSurahReadingPositions = _storage.perSurahReadingPositions,
+        _ayahBookmarks = _storage.ayahBookmarks {
     refreshOfflineStatus();
   }
 
@@ -209,5 +216,90 @@ class LibraryProvider extends ChangeNotifier {
     _quranFontSize = next;
     notifyListeners();
     await _storage.setQuranFontSize(_quranFontSize);
+  }
+
+  // --- Auto-Saved Reading Position & Manual Ayah Bookmarks ---
+  ReadingPosition? get lastReadingPosition => _lastReadingPosition;
+
+  ReadingPosition? getSavedPositionForSurah(int surahNumber) =>
+      _perSurahReadingPositions[surahNumber];
+
+  Future<void> saveReadingPosition(ReadingPosition position) async {
+    final prev = _lastReadingPosition;
+    final unchanged = prev != null &&
+        prev.surahNumber == position.surahNumber &&
+        prev.pageNumber == position.pageNumber &&
+        prev.pageIndex == position.pageIndex &&
+        prev.ayahNumber == position.ayahNumber;
+    if (unchanged) return;
+
+    _lastReadingPosition = position;
+    _perSurahReadingPositions = {
+      ..._perSurahReadingPositions,
+      position.surahNumber: position,
+    };
+    notifyListeners();
+    await _storage.saveReadingPosition(position);
+  }
+
+  List<AyahBookmark> get ayahBookmarks => List.unmodifiable(_ayahBookmarks);
+
+  bool isAyahBookmarked(int surahNumber, int ayahNumber) => _ayahBookmarks.any(
+        (b) => b.surahNumber == surahNumber && b.ayahNumber == ayahNumber,
+      );
+
+  Set<int> bookmarkedAyahsInSurah(int surahNumber) => _ayahBookmarks
+      .where((b) => b.surahNumber == surahNumber)
+      .map((b) => b.ayahNumber)
+      .toSet();
+
+  /// Toggles a manual bookmark on ([surahNumber], [ayahNumber]).
+  /// Returns true if added, false if removed.
+  Future<bool> toggleAyahBookmark({
+    required int surahNumber,
+    required int pageNumber,
+    required int ayahNumber,
+    String excerpt = '',
+  }) async {
+    final updated = List<AyahBookmark>.from(_ayahBookmarks);
+    final existingIdx = updated.indexWhere(
+      (b) => b.surahNumber == surahNumber && b.ayahNumber == ayahNumber,
+    );
+
+    final bool added;
+    if (existingIdx >= 0) {
+      updated.removeAt(existingIdx);
+      added = false;
+    } else {
+      final cleanExcerpt = excerpt.trim().length > 64
+          ? '${excerpt.trim().substring(0, 64)}...'
+          : excerpt.trim();
+      updated.insert(
+        0,
+        AyahBookmark(
+          surahNumber: surahNumber,
+          pageNumber: pageNumber,
+          ayahNumber: ayahNumber,
+          excerpt: cleanExcerpt,
+          createdAt: DateTime.now(),
+        ),
+      );
+      added = true;
+    }
+
+    _ayahBookmarks = updated;
+    notifyListeners();
+    await _storage.saveAyahBookmarks(_ayahBookmarks);
+    return added;
+  }
+
+  Future<void> removeAyahBookmark(int surahNumber, int ayahNumber) async {
+    final updated = List<AyahBookmark>.from(_ayahBookmarks)
+      ..removeWhere(
+        (b) => b.surahNumber == surahNumber && b.ayahNumber == ayahNumber,
+      );
+    _ayahBookmarks = updated;
+    notifyListeners();
+    await _storage.saveAyahBookmarks(_ayahBookmarks);
   }
 }

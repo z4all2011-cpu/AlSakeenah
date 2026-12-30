@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../config/reciters_config.dart';
+import '../models/reading_position.dart';
 import '../models/recent_play.dart';
 
 /// خدمة التخزين المحلي الدائم باستخدام SharedPreferences:
@@ -17,6 +18,9 @@ class StorageService {
   static const _kRecentPlays = 'recent_plays_v1';
   static const _kLocalFolders = 'local_folders_v1';
   static const _kQuranFontSize = 'quran_font_size_v1';
+  static const _kLastReadingPosition = 'last_reading_position_v1';
+  static const _kPerSurahReadingPositions = 'per_surah_reading_positions_v1';
+  static const _kAyahBookmarks = 'ayah_bookmarks_v1';
 
   final SharedPreferences _prefs;
 
@@ -146,4 +150,66 @@ class StorageService {
         _kQuranFontSize,
         size.clamp(minQuranFontSize, maxQuranFontSize),
       );
+
+  // --- Auto-Saved Reading Position (Global + Per-Surah) ---
+  ReadingPosition? get lastReadingPosition {
+    final raw = _prefs.getString(_kLastReadingPosition);
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      return ReadingPosition.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Map<int, ReadingPosition> get perSurahReadingPositions {
+    final raw = _prefs.getString(_kPerSurahReadingPositions);
+    if (raw == null || raw.isEmpty) return {};
+    try {
+      final decoded = jsonDecode(raw) as Map<String, dynamic>;
+      final result = <int, ReadingPosition>{};
+      for (final entry in decoded.entries) {
+        final surahNum = int.tryParse(entry.key);
+        if (surahNum != null && entry.value is Map<String, dynamic>) {
+          result[surahNum] =
+              ReadingPosition.fromJson(entry.value as Map<String, dynamic>);
+        }
+      }
+      return result;
+    } catch (_) {
+      return {};
+    }
+  }
+
+  Future<void> saveReadingPosition(ReadingPosition position) async {
+    final map = perSurahReadingPositions;
+    map[position.surahNumber] = position;
+    final encodedMap = map.map((k, v) => MapEntry(k.toString(), v.toJson()));
+    await Future.wait([
+      _prefs.setString(_kLastReadingPosition, jsonEncode(position.toJson())),
+      _prefs.setString(_kPerSurahReadingPositions, jsonEncode(encodedMap)),
+    ]);
+  }
+
+  // --- Manual Ayah Bookmarks ---
+  List<AyahBookmark> get ayahBookmarks {
+    final raw = _prefs.getString(_kAyahBookmarks);
+    if (raw == null || raw.isEmpty) return [];
+    try {
+      final decoded = jsonDecode(raw) as List<dynamic>;
+      return decoded
+          .whereType<Map<String, dynamic>>()
+          .map(AyahBookmark.fromJson)
+          .toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  Future<void> saveAyahBookmarks(List<AyahBookmark> bookmarks) {
+    return _prefs.setString(
+      _kAyahBookmarks,
+      jsonEncode(bookmarks.map((b) => b.toJson()).toList()),
+    );
+  }
 }

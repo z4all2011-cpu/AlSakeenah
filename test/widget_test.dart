@@ -3,11 +3,13 @@ import 'package:al_sakeenah/config/app_config.dart';
 import 'package:al_sakeenah/config/reciters_config.dart';
 import 'package:al_sakeenah/data/surah_info_data.dart';
 import 'package:al_sakeenah/data/surahs_data.dart';
+import 'package:al_sakeenah/models/reading_position.dart';
 import 'package:al_sakeenah/models/reciter.dart';
 import 'package:al_sakeenah/models/sleep_timer_mode.dart';
 import 'package:al_sakeenah/models/surah.dart';
 import 'package:al_sakeenah/models/surah_text.dart';
 import 'package:al_sakeenah/providers/audio_provider.dart';
+import 'package:al_sakeenah/providers/library_provider.dart';
 import 'package:al_sakeenah/services/audio_repository.dart';
 import 'package:al_sakeenah/services/ayah_sync_service.dart';
 import 'package:al_sakeenah/services/bulk_download_service.dart';
@@ -240,13 +242,20 @@ void main() {
       );
       expect(active, 2);
 
-      final seekPos = AyahSyncResolver.resolveSeekPositionForAyah(
-        surahText: surahText,
+      final seekPos = AyahSyncResolver.resolveExactSeekPositionForAyah(
         ayahNumber: 3,
         duration: const Duration(seconds: 30),
         preciseTimings: timings,
       );
       expect(seekPos, const Duration(seconds: 20));
+
+      // Duration mismatch (>4%) should disable exact full-surah seek to prevent wrong-ayah jump
+      final mismatchedSeek = AyahSyncResolver.resolveExactSeekPositionForAyah(
+        ayahNumber: 3,
+        duration: const Duration(seconds: 60),
+        preciseTimings: timings,
+      );
+      expect(mismatchedSeek, isNull);
     });
 
     test('uses character-weighted proportional sync when no precise timings exist', () {
@@ -350,10 +359,69 @@ void main() {
       for (final reciter in RecitersConfig.reciters) {
         final url = reciter.getStreamUrl(1);
         expect(url.startsWith('https://'), isTrue);
-        expect(url.endsWith('/001.mp3'), isTrue);
+        expect(url.endsWith('/001.mp3') || url.endsWith('/1.mp3'), isTrue);
         expect(reciter.style.isNotEmpty, isTrue);
         expect(reciter.riwayah.isNotEmpty, isTrue);
+
+        final ayahUrl = reciter.getEveryAyahUrl(2, 25);
+        expect(ayahUrl.startsWith('https://everyayah.com/data/'), isTrue);
+        expect(ayahUrl.endsWith('/002025.mp3'), isTrue);
       }
+    });
+
+    test('builds exact EveryAyah per-ayah MP3 URLs', () {
+      expect(
+        Reciter.buildEveryAyahUrl('Alafasy_128kbps', 2, 25),
+        'https://everyayah.com/data/Alafasy_128kbps/002025.mp3',
+      );
+      expect(
+        Reciter.buildEveryAyahUrl('Husary_128kbps', 114, 6),
+        'https://everyayah.com/data/Husary_128kbps/114006.mp3',
+      );
+    });
+
+    test('persists and restores auto-saved reading position and manual bookmarks', () async {
+      SharedPreferences.setMockInitialValues({});
+      final storage = await StorageService.init();
+      final repo = _FakeAudioRepository(storage);
+      final library = LibraryProvider(storage, repo);
+
+      final pos = ReadingPosition(
+        surahNumber: 2,
+        pageNumber: 5,
+        pageIndex: 3,
+        ayahNumber: 25,
+        updatedAt: DateTime(2026, 12, 31, 1, 0),
+      );
+      await library.saveReadingPosition(pos);
+
+      expect(library.lastReadingPosition?.surahNumber, 2);
+      expect(library.lastReadingPosition?.pageNumber, 5);
+      expect(library.getSavedPositionForSurah(2)?.ayahNumber, 25);
+
+      final added = await library.toggleAyahBookmark(
+        surahNumber: 2,
+        pageNumber: 5,
+        ayahNumber: 25,
+        excerpt: 'وبشر الذين آمنوا وعملوا الصالحات',
+      );
+      expect(added, isTrue);
+      expect(library.isAyahBookmarked(2, 25), isTrue);
+      expect(library.bookmarkedAyahsInSurah(2), {25});
+
+      // Verify persistence survives a fresh StorageService / LibraryProvider instance
+      final reloadedStorage = await StorageService.init();
+      expect(reloadedStorage.lastReadingPosition?.pageNumber, 5);
+      expect(reloadedStorage.ayahBookmarks.length, 1);
+      expect(reloadedStorage.ayahBookmarks.first.ayahNumber, 25);
+
+      final removed = await library.toggleAyahBookmark(
+        surahNumber: 2,
+        pageNumber: 5,
+        ayahNumber: 25,
+      );
+      expect(removed, isFalse);
+      expect(library.isAyahBookmarked(2, 25), isFalse);
     });
 
     test('includes exact Sadaqah Jariyah dedication text', () {

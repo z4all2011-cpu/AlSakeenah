@@ -17,6 +17,7 @@ import '../widgets/mini_player.dart';
 import '../widgets/offline_settings_sheet.dart';
 import '../widgets/reciter_selector.dart';
 import '../widgets/surah_card.dart';
+import '../widgets/surah_reader_sheet.dart';
 import '../widgets/update_dialog.dart';
 import 'downloads_manager_screen.dart';
 import 'full_player_screen.dart';
@@ -315,7 +316,14 @@ class _HomeScreenState extends State<HomeScreen>
                       ),
                     ),
 
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 10),
+
+                    // Quick "Continue Reading" & Bookmarks Bar (hidden while typing in search)
+                    if (!isKeyboardVisible)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                        child: _ReadingResumeBar(library: library),
+                      ),
 
                     // Segmented Tabs: All Surahs / Favorites / Recently Played
                     Padding(
@@ -846,6 +854,140 @@ class _EmptyStateView extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+}
+
+class _ReadingResumeBar extends StatelessWidget {
+  final LibraryProvider library;
+
+  const _ReadingResumeBar({required this.library});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+
+    final lastPos = library.lastReadingPosition;
+    final bookmarkCount = library.ayahBookmarks.length;
+
+    final resumeTitle = lastPos != null
+        ? 'متابعة القراءة: ${SurahsData.findByNumber(lastPos.surahNumber).fullName} • ص ${lastPos.pageNumber}'
+        : 'تصفح المصحف والفواصل';
+
+    return Row(
+      children: [
+        Expanded(
+          child: Material(
+            color: colorScheme.primaryContainer.withValues(
+              alpha: isDark ? 0.35 : 0.55,
+            ),
+            borderRadius: BorderRadius.circular(13),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(13),
+              onTap: () {
+                if (lastPos != null) {
+                  SurahReaderSheet.show(
+                    context,
+                    initialTabIndex: 0,
+                    initialSurahNumber: lastPos.surahNumber,
+                    initialPageIndex: lastPos.pageIndex,
+                    initialSelectedAyah: lastPos.ayahNumber,
+                  );
+                } else {
+                  SurahReaderSheet.show(
+                    context,
+                    initialTabIndex: 0,
+                    initialSurahNumber: 1,
+                  );
+                }
+              },
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 11,
+                  vertical: 9,
+                ),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(13),
+                  border: Border.all(
+                    color: colorScheme.primary.withValues(alpha: 0.3),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.menu_book_rounded,
+                      size: 16,
+                      color: colorScheme.primary,
+                    ),
+                    const SizedBox(width: 7),
+                    Expanded(
+                      child: Text(
+                        resumeTitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          color: colorScheme.primary,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Material(
+          color: colorScheme.surface,
+          borderRadius: BorderRadius.circular(13),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(13),
+            onTap: () => SurahReaderSheet.show(
+              context,
+              initialTabIndex: 1,
+              initialSurahNumber: lastPos?.surahNumber ?? 1,
+            ),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(13),
+                border: Border.all(
+                  color: bookmarkCount > 0
+                      ? colorScheme.secondary.withValues(alpha: 0.5)
+                      : colorScheme.outlineVariant,
+                ),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    bookmarkCount > 0
+                        ? Icons.bookmarks_rounded
+                        : Icons.bookmarks_outlined,
+                    size: 16,
+                    color: bookmarkCount > 0
+                        ? colorScheme.secondary
+                        : colorScheme.onSurface.withValues(alpha: 0.7),
+                  ),
+                  const SizedBox(width: 5),
+                  Text(
+                    bookmarkCount > 0 ? 'الفواصل ($bookmarkCount)' : 'الفواصل',
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: bookmarkCount > 0
+                          ? colorScheme.secondary
+                          : colorScheme.onSurface.withValues(alpha: 0.78),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
