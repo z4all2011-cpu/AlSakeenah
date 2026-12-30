@@ -19,7 +19,8 @@ android {
         applicationId = "com.alsakeenah.al_sakeenah"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
-        minSdk = flutter.minSdkVersion
+        // Android 7.0 (API 24) ensures full compatibility with Android 9 (Galaxy J7 Pro) and newer devices.
+        minSdk = 24
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
