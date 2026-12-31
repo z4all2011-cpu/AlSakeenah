@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../services/share_service.dart';
 import '../services/update_service.dart';
 import 'update_dialog.dart';
 
@@ -297,6 +298,26 @@ class _DedicationSheetState extends State<DedicationSheet> {
               ),
 
               const SizedBox(height: 14),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.tonalIcon(
+                  style: FilledButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    backgroundColor: colorScheme.primaryContainer,
+                    foregroundColor: colorScheme.primary,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                  onPressed: () => ShareService.shareApp(context),
+                  icon: const Icon(Icons.share_rounded, size: 19),
+                  label: const Text(
+                    'مشاركة التطبيق (صدقة جارية)',
+                    style: TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 10),
               SizedBox(
                 width: double.infinity,
                 child: FilledButton(

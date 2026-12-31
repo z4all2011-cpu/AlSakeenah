@@ -302,4 +302,10 @@ class LibraryProvider extends ChangeNotifier {
     notifyListeners();
     await _storage.saveAyahBookmarks(_ayahBookmarks);
   }
+
+  // --- Dismissed Auto-Update Version ---
+  String? get dismissedUpdateVersion => _storage.dismissedUpdateVersion;
+
+  Future<void> dismissUpdateVersion(String? version) =>
+      _storage.setDismissedUpdateVersion(version);
 }

@@ -16,6 +16,17 @@ class AppConfig {
   static String get releasesPageUrl =>
       'https://github.com/$githubOwner/$githubRepo/releases';
 
+  static String get latestReleaseWebUrl =>
+      'https://github.com/$githubOwner/$githubRepo/releases/latest';
+
+  static String get shareAppMessage => '''تطبيق «$appFullTitle»
+استمع إلى القرآن الكريم كاملاً بصوت نخبة من القرّاء، مع مصحف عثماني وتتبّع صوتي وإمكانية التحميل للعمل بدون إنترنت.
+
+صدقة جارية عن روح المرحوم بإذن الله تعالى أمين محمد عمر الفرا — نسألكم الدعاء له بالرحمة والمغفرة.
+
+رابط التحميل المباشر لآخر إصدار:
+$latestReleaseWebUrl''';
+
   static const String userAgent = 'AlSakeenah-Android-App';
 
   /// كلمة البحث المفضلة لاختيار ملف الـ APK الأنسب عند وجود عدة ملفات split-per-abi.

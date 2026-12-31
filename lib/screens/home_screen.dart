@@ -10,6 +10,7 @@ import '../providers/audio_provider.dart';
 import '../providers/download_provider.dart';
 import '../providers/library_provider.dart';
 import '../providers/theme_provider.dart';
+import '../services/share_service.dart';
 import '../services/update_service.dart';
 import '../utils/time_formatter.dart';
 import '../widgets/dedication_sheet.dart';
@@ -46,34 +47,32 @@ class _HomeScreenState extends State<HomeScreen>
     _scheduleSilentUpdateCheck();
   }
 
-  /// Runs a non-blocking silent update check 4 seconds after HomeScreen mounts
-  /// so cold-start rendering is never delayed. Only notifies if a newer release exists.
+  /// Runs a non-blocking update check 3 seconds after HomeScreen mounts
+  /// so cold-start rendering is never delayed. Automatically opens UpdateDialog
+  /// if a newer release exists and has not been dismissed by the user.
   void _scheduleSilentUpdateCheck() {
     if (_didSilentUpdateCheck) return;
     _didSilentUpdateCheck = true;
 
-    Future.delayed(const Duration(seconds: 4), () async {
+    Future.delayed(const Duration(seconds: 3), () async {
       if (!mounted) return;
       final result = await _updateService.checkForUpdate();
       if (!mounted || !result.hasUpdate || result.updateInfo == null) return;
 
       final info = result.updateInfo!;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          duration: const Duration(seconds: 7),
-          content: Text('يتوفر إصدار جديد من السكينة (${info.tagName})'),
-          action: SnackBarAction(
-            label: 'عرض التحديث',
-            onPressed: () {
-              if (!mounted) return;
-              UpdateDialog.show(
-                context,
-                updateInfo: info,
-                updateService: _updateService,
-              );
-            },
-          ),
-        ),
+      final library = context.read<LibraryProvider>();
+      final shouldShow = UpdateService.shouldShowAutoUpdatePrompt(
+        latestVersion: info.tagName,
+        currentVersion: info.currentVersion,
+        dismissedVersion: library.dismissedUpdateVersion,
+      );
+      if (!shouldShow || !mounted) return;
+
+      await UpdateDialog.show(
+        context,
+        updateInfo: info,
+        updateService: _updateService,
+        onDismissVersion: (version) => library.dismissUpdateVersion(version),
       );
     });
   }
@@ -204,29 +203,31 @@ class _HomeScreenState extends State<HomeScreen>
                   children: [
                     // Header Bar
                     Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
+                      padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
                       child: Row(
                         children: [
                           Container(
-                            width: 44,
-                            height: 44,
+                            width: 40,
+                            height: 40,
                             decoration: BoxDecoration(
                               color: colorScheme.primaryContainer,
-                              borderRadius: BorderRadius.circular(14),
+                              borderRadius: BorderRadius.circular(13),
                             ),
                             child: Icon(
                               Icons.auto_stories_rounded,
                               color: colorScheme.primary,
-                              size: 24,
+                              size: 22,
                             ),
                           ),
-                          const SizedBox(width: 12),
+                          const SizedBox(width: 10),
                           Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
                                   'السكينة',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
                                   style: theme.textTheme.titleLarge?.copyWith(
                                     fontWeight: FontWeight.w800,
                                     height: 1.15,
@@ -234,6 +235,8 @@ class _HomeScreenState extends State<HomeScreen>
                                 ),
                                 Text(
                                   'تلاوات قرآنية هادئة',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
                                   style: theme.textTheme.bodySmall?.copyWith(
                                     color: colorScheme.onSurface
                                         .withValues(alpha: 0.62),
@@ -242,13 +245,21 @@ class _HomeScreenState extends State<HomeScreen>
                               ],
                             ),
                           ),
+                          const SizedBox(width: 6),
+                          // Share App button
+                          _HeaderActionButton(
+                            tooltip: 'مشاركة التطبيق',
+                            icon: Icons.share_rounded,
+                            onTap: () => ShareService.shareApp(context),
+                          ),
+                          const SizedBox(width: 5),
                           // Sadaqah Jariyah / About Dedication button
                           _HeaderActionButton(
                             tooltip: 'صدقة جارية / عن التطبيق',
                             icon: Icons.volunteer_activism_outlined,
                             onTap: () => DedicationSheet.show(context),
                           ),
-                          const SizedBox(width: 6),
+                          const SizedBox(width: 5),
                           // Full Quran Offline Downloads Manager button
                           _HeaderActionButton(
                             tooltip: 'إدارة التحميلات (أوفلاين)',
@@ -256,14 +267,14 @@ class _HomeScreenState extends State<HomeScreen>
                             showBadge: downloads.hasAnyActiveDownload,
                             onTap: () => DownloadsManagerScreen.open(context),
                           ),
-                          const SizedBox(width: 6),
+                          const SizedBox(width: 5),
                           // Local folder / offline button
                           _HeaderActionButton(
                             tooltip: 'المجلد المحلي والأوفلاين',
                             icon: Icons.folder_outlined,
                             onTap: () => OfflineSettingsSheet.show(context),
                           ),
-                          const SizedBox(width: 6),
+                          const SizedBox(width: 5),
                           // Quick Day / OLED Dark Mode toggle
                           _HeaderActionButton(
                             tooltip: isDark
@@ -470,10 +481,10 @@ class _HeaderActionButton extends StatelessWidget {
           borderRadius: BorderRadius.circular(13),
           onTap: onTap,
           child: Container(
-            width: 38,
-            height: 38,
+            width: 35,
+            height: 35,
             decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(11),
               border: Border.all(
                 color: showBadge
                     ? colorScheme.primary
@@ -485,7 +496,7 @@ class _HeaderActionButton extends StatelessWidget {
               children: [
                 Icon(
                   icon,
-                  size: 21,
+                  size: 19,
                   color: showBadge
                       ? colorScheme.primary
                       : colorScheme.onSurface.withValues(alpha: 0.85),

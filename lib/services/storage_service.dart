@@ -21,6 +21,7 @@ class StorageService {
   static const _kLastReadingPosition = 'last_reading_position_v1';
   static const _kPerSurahReadingPositions = 'per_surah_reading_positions_v1';
   static const _kAyahBookmarks = 'ayah_bookmarks_v1';
+  static const _kDismissedUpdateVersion = 'dismissed_update_version';
 
   final SharedPreferences _prefs;
 
@@ -211,5 +212,18 @@ class StorageService {
       _kAyahBookmarks,
       jsonEncode(bookmarks.map((b) => b.toJson()).toList()),
     );
+  }
+
+  // --- Dismissed Auto-Update Version ---
+  String? get dismissedUpdateVersion =>
+      _prefs.getString(_kDismissedUpdateVersion);
+
+  Future<void> setDismissedUpdateVersion(String? version) async {
+    final cleaned = version?.trim();
+    if (cleaned == null || cleaned.isEmpty) {
+      await _prefs.remove(_kDismissedUpdateVersion);
+    } else {
+      await _prefs.setString(_kDismissedUpdateVersion, cleaned);
+    }
   }
 }

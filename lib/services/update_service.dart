@@ -122,6 +122,20 @@ class UpdateService {
     return false;
   }
 
+  /// Determines whether the automatic startup update dialog should appear.
+  /// Returns true only when [latestVersion] is newer than [currentVersion]
+  /// AND strictly newer than any previously [dismissedVersion] chosen by the user.
+  static bool shouldShowAutoUpdatePrompt({
+    required String latestVersion,
+    required String currentVersion,
+    String? dismissedVersion,
+  }) {
+    if (!isNewerVersion(latestVersion, currentVersion)) return false;
+    final dismissed = dismissedVersion?.trim();
+    if (dismissed == null || dismissed.isEmpty) return true;
+    return isNewerVersion(latestVersion, dismissed);
+  }
+
   static _ParsedVersion _parseSemVer(String raw) {
     var cleaned = raw.trim();
     if (cleaned.startsWith('v') || cleaned.startsWith('V')) {

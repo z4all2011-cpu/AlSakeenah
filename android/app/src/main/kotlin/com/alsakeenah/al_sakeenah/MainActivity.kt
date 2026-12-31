@@ -14,6 +14,7 @@ import java.io.File
 class MainActivity : AudioServiceActivity() {
     private val storageChannel = "com.alsakeenah.al_sakeenah/storage"
     private val installerChannel = "com.alsakeenah.al_sakeenah/installer"
+    private val shareChannel = "com.alsakeenah.al_sakeenah/share"
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -78,6 +79,40 @@ class MainActivity : AudioServiceActivity() {
                         result.success("launched")
                     } catch (e: Exception) {
                         result.error("INSTALL_FAILED", e.message, null)
+                    }
+                } else {
+                    result.notImplemented()
+                }
+            }
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, shareChannel)
+            .setMethodCallHandler { call, result ->
+                if (call.method == "shareText") {
+                    val text = call.argument<String>("text")
+                    val subject = call.argument<String>("subject")
+                    val chooserTitle = call.argument<String>("chooserTitle")
+                    if (text.isNullOrBlank()) {
+                        result.error("INVALID_ARGS", "Text is required", null)
+                        return@setMethodCallHandler
+                    }
+                    try {
+                        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_TEXT, text)
+                            if (!subject.isNullOrBlank()) {
+                                putExtra(Intent.EXTRA_SUBJECT, subject)
+                            }
+                        }
+                        val chooser = Intent.createChooser(
+                            sendIntent,
+                            chooserTitle ?: "مشاركة تطبيق السكينة"
+                        ).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        startActivity(chooser)
+                        result.success(true)
+                    } catch (e: Exception) {
+                        result.error("SHARE_FAILED", e.message, null)
                     }
                 } else {
                     result.notImplemented()

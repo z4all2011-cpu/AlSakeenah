@@ -10,16 +10,23 @@ class UpdateDialog extends StatefulWidget {
   final AppUpdateInfo updateInfo;
   final UpdateService updateService;
 
+  /// Optional callback invoked when the user checks
+  /// "عدم الإظهار مرة أخرى لهذا الإصدار" and closes the automatic update prompt.
+  /// Left null for manual update checks so they always display cleanly.
+  final Future<void> Function(String version)? onDismissVersion;
+
   const UpdateDialog({
     super.key,
     required this.updateInfo,
     required this.updateService,
+    this.onDismissVersion,
   });
 
   static Future<void> show(
     BuildContext context, {
     required AppUpdateInfo updateInfo,
     UpdateService? updateService,
+    Future<void> Function(String version)? onDismissVersion,
   }) {
     return showDialog<void>(
       context: context,
@@ -27,6 +34,7 @@ class UpdateDialog extends StatefulWidget {
       builder: (_) => UpdateDialog(
         updateInfo: updateInfo,
         updateService: updateService ?? UpdateService(),
+        onDismissVersion: onDismissVersion,
       ),
     );
   }
@@ -50,6 +58,25 @@ class _UpdateDialogState extends State<UpdateDialog> {
   int _totalBytes = 0;
   String? _errorMessage;
   File? _verifiedApkFile;
+  bool _dontShowAgain = false;
+  bool _didPersistDismissal = false;
+
+  Future<void> _persistDismissalIfChecked() async {
+    if (_didPersistDismissal ||
+        !_dontShowAgain ||
+        widget.onDismissVersion == null) {
+      return;
+    }
+    _didPersistDismissal = true;
+    await widget.onDismissVersion!(widget.updateInfo.tagName);
+  }
+
+  Future<void> _handleLaterDismiss() async {
+    await _persistDismissalIfChecked();
+    if (mounted) {
+      Navigator.pop(context);
+    }
+  }
 
   @override
   void initState() {
@@ -133,6 +160,11 @@ class _UpdateDialogState extends State<UpdateDialog> {
     return PopScope(
       canPop: _stage != _DialogStage.downloading &&
           _stage != _DialogStage.verifying,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop && _stage == _DialogStage.prompt) {
+          _persistDismissalIfChecked();
+        }
+      },
       child: AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
         icon: Container(
@@ -268,6 +300,52 @@ class _UpdateDialogState extends State<UpdateDialog> {
                     ),
                   ),
                 ],
+                if (widget.onDismissVersion != null) ...[
+                  const SizedBox(height: 10),
+                  Material(
+                    color: Colors.transparent,
+                    borderRadius: BorderRadius.circular(12),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(12),
+                      onTap: () =>
+                          setState(() => _dontShowAgain = !_dontShowAgain),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 2,
+                          vertical: 4,
+                        ),
+                        child: Row(
+                          children: [
+                            SizedBox(
+                              width: 24,
+                              height: 24,
+                              child: Checkbox(
+                                value: _dontShowAgain,
+                                visualDensity: VisualDensity.compact,
+                                materialTapTargetSize:
+                                    MaterialTapTargetSize.shrinkWrap,
+                                onChanged: (val) => setState(
+                                  () => _dontShowAgain = val ?? false,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                'عدم الإظهار مرة أخرى لهذا الإصدار',
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: colorScheme.onSurface
+                                      .withValues(alpha: 0.8),
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ] else if (_stage == _DialogStage.downloading) ...[
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -362,7 +440,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
       case _DialogStage.prompt:
         return [
           TextButton(
-            onPressed: () => Navigator.pop(context),
+            onPressed: _handleLaterDismiss,
             child: const Text('لاحقاً'),
           ),
           FilledButton.icon(

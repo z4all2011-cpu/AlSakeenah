@@ -589,11 +589,78 @@ $arm64Hash  AlSakeenah-v1.1.0-arm64.apk
       }
     });
 
-    test('points AppConfig to z4all2011-cpu GitHub Releases endpoint', () {
+    test('points AppConfig to z4all2011-cpu GitHub Releases endpoint and share message', () {
       expect(AppConfig.githubOwner, 'z4all2011-cpu');
       expect(
         AppConfig.latestReleaseApiUrl,
         'https://api.github.com/repos/z4all2011-cpu/AlSakeenah/releases/latest',
+      );
+      expect(
+        AppConfig.latestReleaseWebUrl,
+        'https://github.com/z4all2011-cpu/AlSakeenah/releases/latest',
+      );
+      expect(AppConfig.shareAppMessage.contains('أمين محمد عمر الفرا'), isTrue);
+      expect(
+        AppConfig.shareAppMessage.contains(AppConfig.latestReleaseWebUrl),
+        isTrue,
+      );
+    });
+
+    test('suppresses auto-update prompt for a dismissed version and resumes for newer versions', () async {
+      SharedPreferences.setMockInitialValues({});
+      final storage = await StorageService.init();
+
+      // Initially no dismissed version: v1.1.1 should be prompted when on 1.1.0
+      expect(storage.dismissedUpdateVersion, isNull);
+      expect(
+        UpdateService.shouldShowAutoUpdatePrompt(
+          latestVersion: 'v1.1.1',
+          currentVersion: '1.1.0',
+          dismissedVersion: storage.dismissedUpdateVersion,
+        ),
+        isTrue,
+      );
+
+      // User dismisses v1.1.1 -> persists across reloads & suppresses v1.1.1
+      await storage.setDismissedUpdateVersion('v1.1.1');
+      final reloaded = await StorageService.init();
+      expect(reloaded.dismissedUpdateVersion, 'v1.1.1');
+      expect(
+        UpdateService.shouldShowAutoUpdatePrompt(
+          latestVersion: 'v1.1.1',
+          currentVersion: '1.1.0',
+          dismissedVersion: reloaded.dismissedUpdateVersion,
+        ),
+        isFalse,
+      );
+      // Normalized without leading "v" is also suppressed
+      expect(
+        UpdateService.shouldShowAutoUpdatePrompt(
+          latestVersion: '1.1.1',
+          currentVersion: '1.1.0',
+          dismissedVersion: reloaded.dismissedUpdateVersion,
+        ),
+        isFalse,
+      );
+
+      // Newer release v1.2.0 must show automatically again
+      expect(
+        UpdateService.shouldShowAutoUpdatePrompt(
+          latestVersion: 'v1.2.0',
+          currentVersion: '1.1.0',
+          dismissedVersion: reloaded.dismissedUpdateVersion,
+        ),
+        isTrue,
+      );
+
+      // Up-to-date current version never shows even if dismissed is older
+      expect(
+        UpdateService.shouldShowAutoUpdatePrompt(
+          latestVersion: 'v1.2.0',
+          currentVersion: '1.2.0',
+          dismissedVersion: reloaded.dismissedUpdateVersion,
+        ),
+        isFalse,
       );
     });
   });
