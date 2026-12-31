@@ -353,6 +353,16 @@ class LibraryProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  bool get showAdhkarDiacritics => _storage.showAdhkarDiacritics;
+
+  Future<void> setShowAdhkarDiacritics(bool value) async {
+    await _storage.setShowAdhkarDiacritics(value);
+    notifyListeners();
+  }
+
+  Future<void> toggleAdhkarDiacritics() =>
+      setShowAdhkarDiacritics(!showAdhkarDiacritics);
+
   int get tasbihTotalCount => _storage.tasbihTotalCount;
 
   Future<void> setTasbihTotalCount(int count) async {

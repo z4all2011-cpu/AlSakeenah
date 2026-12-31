@@ -27,6 +27,7 @@ class StorageService {
   static const _kAdhkarProgressDate = 'adhkar_progress_date_v1';
   static const _kAdhkarProgressMap = 'adhkar_progress_map_v1';
   static const _kAdhkarFontSize = 'adhkar_font_size_v1';
+  static const _kAdhkarShowDiacritics = 'adhkar_show_diacritics_v1';
   static const _kTasbihTotalCount = 'tasbih_total_count_v1';
   static const _kUseUthmanicFont = 'quran_use_uthmanic_font_v1';
   static const _kPreferredTafsirId = 'preferred_tafsir_id_v1';
@@ -237,9 +238,9 @@ class StorageService {
   }
 
   // --- Daily Adhkar Progress & Electronic Tasbih ---
-  static const double defaultAdhkarFontSize = 19.0;
-  static const double minAdhkarFontSize = 15.0;
-  static const double maxAdhkarFontSize = 28.0;
+  static const double defaultAdhkarFontSize = 22.0;
+  static const double minAdhkarFontSize = 17.0;
+  static const double maxAdhkarFontSize = 34.0;
 
   static String formatDateKey(DateTime date) {
     final y = date.year.toString().padLeft(4, '0');
@@ -298,6 +299,12 @@ class StorageService {
         _kAdhkarFontSize,
         size.clamp(minAdhkarFontSize, maxAdhkarFontSize),
       );
+
+  bool get showAdhkarDiacritics =>
+      _prefs.getBool(_kAdhkarShowDiacritics) ?? true;
+
+  Future<void> setShowAdhkarDiacritics(bool value) =>
+      _prefs.setBool(_kAdhkarShowDiacritics, value);
 
   int get tasbihTotalCount => _prefs.getInt(_kTasbihTotalCount) ?? 0;
 

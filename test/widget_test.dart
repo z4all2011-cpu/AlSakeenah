@@ -736,6 +736,29 @@ $arm64Hash  AlSakeenah-v1.1.0-arm64.apk
       // Cumulative Tasbih total persists across days
       expect(reloaded.tasbihTotalCount, 120);
     });
+
+    test('strips Arabic diacritics cleanly and persists Adhkar readability preferences', () async {
+      expect(
+        AdhkarData.stripDiacritics('سُبْحَانَ اللَّهِ وَبِحَمْدِهِ.'),
+        'سبحان الله وبحمده.',
+      );
+      expect(
+        AdhkarData.stripDiacritics('اللَّهُ لَا إِلَٰهَ إِلَّا هُوَ'),
+        'الله لا إله إلا هو',
+      );
+
+      SharedPreferences.setMockInitialValues({});
+      final storage = await StorageService.init();
+      expect(storage.adhkarFontSize, 22.0);
+      expect(storage.showAdhkarDiacritics, isTrue);
+
+      await storage.setAdhkarFontSize(34.0);
+      await storage.setShowAdhkarDiacritics(false);
+
+      final reloaded = await StorageService.init();
+      expect(reloaded.adhkarFontSize, 34.0);
+      expect(reloaded.showAdhkarDiacritics, isFalse);
+    });
   });
 
   group('TafsirService parsing & offline disk cache', () {

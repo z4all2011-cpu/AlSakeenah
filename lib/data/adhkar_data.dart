@@ -551,4 +551,13 @@ class AdhkarData {
         ...afterPrayerAdhkar,
         ...tasbihPresets,
       ];
+
+  /// يزيل حركات التشكيل وعلامات الوقف القرآنية مؤقتاً لمن يفضّل القراءة بدون تشكيل.
+  static final RegExp _diacriticsRegex = RegExp(
+    r'[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06DC\u06DF-\u06E8\u06EA-\u06ED]',
+  );
+
+  static String stripDiacritics(String text) {
+    return text.replaceAll(_diacriticsRegex, '').replaceAll(RegExp(r' {2,}'), ' ').trim();
+  }
 }

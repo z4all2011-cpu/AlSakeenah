@@ -186,6 +186,7 @@ class _AdhkarScreenState extends State<AdhkarScreen>
     final colorScheme = theme.colorScheme;
     final library = context.watch<LibraryProvider>();
     final fontSize = library.adhkarFontSize;
+    final showDiacritics = library.showAdhkarDiacritics;
 
     return Scaffold(
       appBar: AppBar(
@@ -199,39 +200,10 @@ class _AdhkarScreenState extends State<AdhkarScreen>
           ),
         ),
         actions: [
-          Directionality(
-            textDirection: TextDirection.ltr,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                _AdhkarFontButton(
-                  label: 'A-',
-                  enabled: library.canDecreaseAdhkarFontSize,
-                  onTap: () => library.setAdhkarFontSize(
-                    (fontSize - 1.5).clamp(
-                      StorageService.minAdhkarFontSize,
-                      StorageService.maxAdhkarFontSize,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 4),
-                _AdhkarFontButton(
-                  label: 'A+',
-                  enabled: library.canIncreaseAdhkarFontSize,
-                  onTap: () => library.setAdhkarFontSize(
-                    (fontSize + 1.5).clamp(
-                      StorageService.minAdhkarFontSize,
-                      StorageService.maxAdhkarFontSize,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
           IconButton(
             tooltip: 'إعادة ضبط العدّادات',
             onPressed: _confirmResetCurrentTab,
-            icon: const Icon(Icons.refresh_rounded, size: 21),
+            icon: const Icon(Icons.refresh_rounded, size: 22),
           ),
           const SizedBox(width: 4),
         ],
@@ -242,7 +214,7 @@ class _AdhkarScreenState extends State<AdhkarScreen>
           children: [
             // 4-Tab Pill Switcher
             Padding(
-              padding: const EdgeInsets.fromLTRB(14, 4, 14, 10),
+              padding: const EdgeInsets.fromLTRB(14, 4, 14, 8),
               child: Container(
                 height: 42,
                 padding: const EdgeInsets.all(3),
@@ -262,7 +234,7 @@ class _AdhkarScreenState extends State<AdhkarScreen>
                   ),
                   labelColor: colorScheme.onPrimary,
                   unselectedLabelColor:
-                      colorScheme.onSurface.withValues(alpha: 0.72),
+                      colorScheme.onSurface.withValues(alpha: 0.78),
                   labelStyle: theme.textTheme.labelSmall?.copyWith(
                     fontWeight: FontWeight.w800,
                     fontSize: 12,
@@ -286,6 +258,104 @@ class _AdhkarScreenState extends State<AdhkarScreen>
               ),
             ),
 
+            // Compact Readability Toolbar: Diacritics toggle + LTR A- / size / A+
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                decoration: BoxDecoration(
+                  color: colorScheme.surface,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: colorScheme.outlineVariant),
+                ),
+                child: Row(
+                  children: [
+                    Material(
+                      color: showDiacritics
+                          ? colorScheme.primaryContainer
+                          : colorScheme.surfaceContainerHighest,
+                      borderRadius: BorderRadius.circular(9),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(9),
+                        onTap: library.toggleAdhkarDiacritics,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 9,
+                            vertical: 5,
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                showDiacritics
+                                    ? Icons.text_fields_rounded
+                                    : Icons.format_clear_rounded,
+                                size: 15,
+                                color: showDiacritics
+                                    ? colorScheme.primary
+                                    : colorScheme.onSurface
+                                        .withValues(alpha: 0.75),
+                              ),
+                              const SizedBox(width: 5),
+                              Text(
+                                showDiacritics ? 'التشكيل: ظاهر' : 'بدون تشكيل',
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                  color: showDiacritics
+                                      ? colorScheme.primary
+                                      : colorScheme.onSurface
+                                          .withValues(alpha: 0.8),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                    const Spacer(),
+                    Directionality(
+                      textDirection: TextDirection.ltr,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _AdhkarFontButton(
+                            label: 'A-',
+                            enabled: library.canDecreaseAdhkarFontSize,
+                            onTap: () => library.setAdhkarFontSize(
+                              (fontSize - 2.0).clamp(
+                                StorageService.minAdhkarFontSize,
+                                StorageService.maxAdhkarFontSize,
+                              ),
+                            ),
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                            child: Text(
+                              '${fontSize.round()}',
+                              style: theme.textTheme.labelMedium?.copyWith(
+                                fontWeight: FontWeight.w800,
+                                color: colorScheme.primary,
+                              ),
+                            ),
+                          ),
+                          _AdhkarFontButton(
+                            label: 'A+',
+                            enabled: library.canIncreaseAdhkarFontSize,
+                            onTap: () => library.setAdhkarFontSize(
+                              (fontSize + 2.0).clamp(
+                                StorageService.minAdhkarFontSize,
+                                StorageService.maxAdhkarFontSize,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+
             Expanded(
               child: TabBarView(
                 controller: _tabController,
@@ -294,18 +364,21 @@ class _AdhkarScreenState extends State<AdhkarScreen>
                     AdhkarCategory.morning,
                     AdhkarData.morningAdhkar,
                     fontSize,
+                    showDiacritics,
                   ),
                   _buildAdhkarListTab(
                     AdhkarCategory.evening,
                     AdhkarData.eveningAdhkar,
                     fontSize,
+                    showDiacritics,
                   ),
                   _buildAdhkarListTab(
                     AdhkarCategory.afterPrayer,
                     AdhkarData.afterPrayerAdhkar,
                     fontSize,
+                    showDiacritics,
                   ),
-                  _buildTasbihTab(fontSize),
+                  _buildTasbihTab(fontSize, showDiacritics),
                 ],
               ),
             ),
@@ -319,6 +392,7 @@ class _AdhkarScreenState extends State<AdhkarScreen>
     AdhkarCategory category,
     List<DhikrItem> items,
     double fontSize,
+    bool showDiacritics,
   ) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
@@ -420,6 +494,7 @@ class _AdhkarScreenState extends State<AdhkarScreen>
                 item: item,
                 doneCount: done,
                 fontSize: fontSize,
+                showDiacritics: showDiacritics,
                 onTap: () => _incrementDhikr(item),
                 onReset: () => _resetSingleDhikr(item),
               );
@@ -430,7 +505,7 @@ class _AdhkarScreenState extends State<AdhkarScreen>
     );
   }
 
-  Widget _buildTasbihTab(double fontSize) {
+  Widget _buildTasbihTab(double fontSize, bool showDiacritics) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
@@ -492,35 +567,43 @@ class _AdhkarScreenState extends State<AdhkarScreen>
           // Active Tasbih Phrase Card
           Container(
             width: double.infinity,
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.all(18),
             decoration: BoxDecoration(
               color: isDark
-                  ? const Color(0xFF0A110E)
-                  : colorScheme.surface,
+                  ? const Color(0xFF121B18)
+                  : const Color(0xFFFFFFFF),
               borderRadius: BorderRadius.circular(20),
               border: Border.all(
-                color: colorScheme.primary.withValues(alpha: 0.3),
+                color: colorScheme.primary.withValues(alpha: 0.38),
               ),
             ),
             child: Column(
               children: [
                 Text(
-                  preset.text,
+                  showDiacritics
+                      ? preset.text
+                      : AdhkarData.stripDiacritics(preset.text),
                   textAlign: TextAlign.center,
-                  style: GoogleFonts.amiri(
-                    fontSize: (fontSize + 4).clamp(20.0, 34.0),
+                  textDirection: TextDirection.rtl,
+                  style: GoogleFonts.tajawal(
+                    fontSize: (fontSize + 3).clamp(20.0, 36.0),
                     fontWeight: FontWeight.w700,
-                    height: 1.75,
-                    color: colorScheme.primary,
+                    height: 1.85,
+                    color: isDark
+                        ? const Color(0xFFF7F9F8)
+                        : const Color(0xFF0F5132),
                   ),
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: 10),
                 Text(
                   preset.virtue,
                   textAlign: TextAlign.center,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: colorScheme.onSurface.withValues(alpha: 0.65),
-                    height: 1.45,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    fontSize: 14,
+                    color: isDark
+                        ? const Color(0xFFD4E1DA)
+                        : const Color(0xFF2B3D34),
+                    height: 1.55,
                   ),
                 ),
               ],
@@ -679,6 +762,7 @@ class _DhikrCard extends StatelessWidget {
   final DhikrItem item;
   final int doneCount;
   final double fontSize;
+  final bool showDiacritics;
   final VoidCallback onTap;
   final VoidCallback onReset;
 
@@ -686,6 +770,7 @@ class _DhikrCard extends StatelessWidget {
     required this.item,
     required this.doneCount,
     required this.fontSize,
+    required this.showDiacritics,
     required this.onTap,
     required this.onReset,
   });
@@ -700,20 +785,32 @@ class _DhikrCard extends StatelessWidget {
     final isCompleted = remaining == 0;
     final progress = (doneCount / item.targetCount).clamp(0.0, 1.0);
 
+    // High-contrast, eye-friendly surfaces and crisp text in both Day & OLED Dark modes
+    final Color cardBg = isDark
+        ? (isCompleted ? const Color(0xFF10221A) : const Color(0xFF121B18))
+        : (isCompleted ? const Color(0xFFF1F8F4) : const Color(0xFFFFFFFF));
+    final Color bodyTextColor =
+        isDark ? const Color(0xFFF7F9F8) : const Color(0xFF101916);
+    final Color virtueBg =
+        isDark ? const Color(0xFF182420) : const Color(0xFFF2F6F4);
+    final Color virtueTextColor =
+        isDark ? const Color(0xFFD6E3DC) : const Color(0xFF283A31);
+
+    final displayText =
+        showDiacritics ? item.text : AdhkarData.stripDiacritics(item.text);
+
     return AnimatedContainer(
       duration: const Duration(milliseconds: 220),
       decoration: BoxDecoration(
-        color: isCompleted
-            ? colorScheme.primaryContainer.withValues(
-                alpha: isDark ? 0.28 : 0.45,
-              )
-            : colorScheme.surface,
+        color: cardBg,
         borderRadius: BorderRadius.circular(20),
         border: Border.all(
           color: isCompleted
-              ? colorScheme.primary.withValues(alpha: 0.5)
-              : colorScheme.outlineVariant,
-          width: isCompleted ? 1.3 : 1,
+              ? colorScheme.primary.withValues(alpha: isDark ? 0.72 : 0.6)
+              : (isDark
+                  ? const Color(0xFF263830)
+                  : colorScheme.outlineVariant),
+          width: isCompleted ? 1.5 : 1,
         ),
       ),
       child: Material(
@@ -723,7 +820,7 @@ class _DhikrCard extends StatelessWidget {
           borderRadius: BorderRadius.circular(20),
           onTap: isCompleted ? null : onTap,
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -737,7 +834,7 @@ class _DhikrCard extends StatelessWidget {
                             isCompleted
                                 ? Icons.check_circle_rounded
                                 : Icons.auto_awesome_rounded,
-                            size: 16,
+                            size: 17,
                             color: isCompleted
                                 ? colorScheme.primary
                                 : colorScheme.secondary,
@@ -748,11 +845,11 @@ class _DhikrCard extends StatelessWidget {
                               item.title,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.labelLarge?.copyWith(
+                              style: theme.textTheme.titleSmall?.copyWith(
                                 fontWeight: FontWeight.w800,
                                 color: isCompleted
                                     ? colorScheme.primary
-                                    : colorScheme.onSurface,
+                                    : bodyTextColor,
                               ),
                             ),
                           ),
@@ -771,8 +868,8 @@ class _DhikrCard extends StatelessWidget {
                         onPressed: onReset,
                         icon: Icon(
                           Icons.replay_rounded,
-                          size: 17,
-                          color: colorScheme.onSurface.withValues(alpha: 0.58),
+                          size: 18,
+                          color: bodyTextColor.withValues(alpha: 0.7),
                         ),
                       ),
                       const SizedBox(width: 4),
@@ -803,57 +900,57 @@ class _DhikrCard extends StatelessWidget {
                   ],
                 ),
 
-                const SizedBox(height: 10),
+                const SizedBox(height: 12),
 
-                // Dhikr Arabic Text
+                // Dhikr Arabic Text (Crisp Tajawal w500, zero opacity fade, generous line height)
                 Text(
-                  item.text,
-                  textAlign: TextAlign.justify,
+                  displayText,
+                  textAlign: TextAlign.start,
                   textDirection: TextDirection.rtl,
-                  style: GoogleFonts.amiri(
+                  style: GoogleFonts.tajawal(
                     fontSize: fontSize,
-                    height: 1.9,
-                    color: isCompleted
-                        ? colorScheme.onSurface.withValues(alpha: 0.65)
-                        : colorScheme.onSurface,
+                    fontWeight: FontWeight.w500,
+                    height: 1.95,
+                    color: bodyTextColor,
                   ),
                 ),
 
-                const SizedBox(height: 10),
+                const SizedBox(height: 12),
 
-                // Virtue & Source Note
+                // Virtue & Source Note (Readable 14sp + high contrast)
                 Container(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 7,
+                    horizontal: 12,
+                    vertical: 9,
                   ),
                   decoration: BoxDecoration(
-                    color: colorScheme.surfaceContainerHighest.withValues(
-                      alpha: isDark ? 0.5 : 0.65,
-                    ),
-                    borderRadius: BorderRadius.circular(11),
+                    color: virtueBg,
+                    borderRadius: BorderRadius.circular(12),
                   ),
                   child: Text(
                     item.virtue,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: colorScheme.onSurface.withValues(alpha: 0.72),
-                      height: 1.45,
-                      fontSize: 11.5,
+                    textAlign: TextAlign.start,
+                    textDirection: TextDirection.rtl,
+                    style: GoogleFonts.tajawal(
+                      fontSize: 14.0,
+                      fontWeight: FontWeight.w500,
+                      height: 1.55,
+                      color: virtueTextColor,
                     ),
                   ),
                 ),
 
                 if (item.targetCount > 1) ...[
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 10),
                   Directionality(
                     textDirection: TextDirection.ltr,
                     child: ClipRRect(
                       borderRadius: BorderRadius.circular(4),
                       child: LinearProgressIndicator(
                         value: progress,
-                        minHeight: 4,
+                        minHeight: 5,
                         backgroundColor: colorScheme.primaryContainer
-                            .withValues(alpha: 0.45),
+                            .withValues(alpha: 0.5),
                         valueColor: AlwaysStoppedAnimation(colorScheme.primary),
                       ),
                     ),
