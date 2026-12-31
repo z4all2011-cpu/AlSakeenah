@@ -1,12 +1,14 @@
 import 'package:flutter/foundation.dart';
 import '../config/reciters_config.dart';
 import '../data/surahs_data.dart';
+import '../models/khatmah_plan.dart';
 import '../models/reading_position.dart';
 import '../models/recent_play.dart';
 import '../models/reciter.dart';
 import '../models/surah.dart';
 import '../services/audio_repository.dart';
 import '../services/storage_service.dart';
+import '../services/tafsir_service.dart';
 
 /// مزود حالة المكتبة: القارئ المختار، البحث، المفضلة، سجل الاستماع،
 /// التحميل الأوفلاين، وإدارة المجلدات المحلية.
@@ -25,6 +27,9 @@ class LibraryProvider extends ChangeNotifier {
   ReadingPosition? _lastReadingPosition;
   Map<int, ReadingPosition> _perSurahReadingPositions;
   List<AyahBookmark> _ayahBookmarks;
+  bool _useUthmanicFont;
+  String _preferredTafsirId;
+  KhatmahPlan? _khatmahPlan;
 
   LibraryProvider(this._storage, this._repository)
       : _selectedReciter = RecitersConfig.findById(_storage.selectedReciterId),
@@ -34,7 +39,10 @@ class LibraryProvider extends ChangeNotifier {
         _quranFontSize = _storage.quranFontSize,
         _lastReadingPosition = _storage.lastReadingPosition,
         _perSurahReadingPositions = _storage.perSurahReadingPositions,
-        _ayahBookmarks = _storage.ayahBookmarks {
+        _ayahBookmarks = _storage.ayahBookmarks,
+        _useUthmanicFont = _storage.useUthmanicFont,
+        _preferredTafsirId = _storage.preferredTafsirId,
+        _khatmahPlan = _storage.khatmahPlan {
     refreshOfflineStatus();
   }
 
@@ -231,15 +239,28 @@ class LibraryProvider extends ChangeNotifier {
         prev.pageNumber == position.pageNumber &&
         prev.pageIndex == position.pageIndex &&
         prev.ayahNumber == position.ayahNumber;
-    if (unchanged) return;
+
+    final activeKhatmah = _khatmahPlan;
+    final khatmahNeedsUpdate =
+        activeKhatmah != null && position.pageNumber > activeKhatmah.currentPage;
+
+    if (unchanged && !khatmahNeedsUpdate) return;
 
     _lastReadingPosition = position;
     _perSurahReadingPositions = {
       ..._perSurahReadingPositions,
       position.surahNumber: position,
     };
+
+    if (activeKhatmah != null) {
+      _khatmahPlan = activeKhatmah.recordPageReached(position.pageNumber);
+    }
+
     notifyListeners();
     await _storage.saveReadingPosition(position);
+    if (_khatmahPlan != null) {
+      await _storage.saveKhatmahPlan(_khatmahPlan);
+    }
   }
 
   List<AyahBookmark> get ayahBookmarks => List.unmodifiable(_ayahBookmarks);
@@ -308,4 +329,102 @@ class LibraryProvider extends ChangeNotifier {
 
   Future<void> dismissUpdateVersion(String? version) =>
       _storage.setDismissedUpdateVersion(version);
+
+  // --- Daily Adhkar Progress & Electronic Tasbih ---
+  Map<String, int> getAdhkarProgressToday({DateTime? now}) =>
+      _storage.getAdhkarProgress(now: now);
+
+  Future<void> saveAdhkarProgressToday(
+    Map<String, int> progress, {
+    DateTime? now,
+  }) async {
+    await _storage.saveAdhkarProgress(progress, now: now);
+    notifyListeners();
+  }
+
+  double get adhkarFontSize => _storage.adhkarFontSize;
+  bool get canIncreaseAdhkarFontSize =>
+      adhkarFontSize < StorageService.maxAdhkarFontSize;
+  bool get canDecreaseAdhkarFontSize =>
+      adhkarFontSize > StorageService.minAdhkarFontSize;
+
+  Future<void> setAdhkarFontSize(double size) async {
+    await _storage.setAdhkarFontSize(size);
+    notifyListeners();
+  }
+
+  int get tasbihTotalCount => _storage.tasbihTotalCount;
+
+  Future<void> setTasbihTotalCount(int count) async {
+    await _storage.setTasbihTotalCount(count);
+    notifyListeners();
+  }
+
+  // --- Mushaf Font Style (Regular Amiri vs Uthmanic HAFS) ---
+  bool get useUthmanicFont => _useUthmanicFont;
+
+  Future<void> setUseUthmanicFont(bool value) async {
+    if (_useUthmanicFont == value) return;
+    _useUthmanicFont = value;
+    notifyListeners();
+    await _storage.setUseUthmanicFont(value);
+  }
+
+  Future<void> toggleUthmanicFont() => setUseUthmanicFont(!_useUthmanicFont);
+
+  // --- Preferred Tafsir Edition (muyassar / saadi) ---
+  String get preferredTafsirId => _preferredTafsirId;
+
+  Future<void> setPreferredTafsirId(String id) async {
+    final normalized = TafsirEdition.byId(id).id;
+    if (_preferredTafsirId == normalized) return;
+    _preferredTafsirId = normalized;
+    notifyListeners();
+    await _storage.setPreferredTafsirId(normalized);
+  }
+
+  // --- Daily Khatmah Tracker ---
+  KhatmahPlan? get khatmahPlan => _khatmahPlan;
+
+  Future<void> startOrUpdateKhatmah({
+    required int targetDays,
+    int? initialPage,
+    DateTime? now,
+  }) async {
+    final startPage = initialPage ??
+        _khatmahPlan?.currentPage ??
+        _lastReadingPosition?.pageNumber ??
+        0;
+    final existing = _khatmahPlan;
+    if (existing != null && initialPage == null) {
+      _khatmahPlan = existing.copyWith(targetDays: targetDays);
+    } else {
+      _khatmahPlan = KhatmahPlan.create(
+        targetDays: targetDays,
+        initialPage: startPage,
+        now: now,
+      );
+    }
+    notifyListeners();
+    await _storage.saveKhatmahPlan(_khatmahPlan);
+  }
+
+  Future<void> setKhatmahCurrentPage(int page, {DateTime? now}) async {
+    final plan = _khatmahPlan;
+    if (plan == null) return;
+    final clamped = page.clamp(0, KhatmahPlan.totalMushafPages);
+    if (clamped > plan.currentPage) {
+      _khatmahPlan = plan.recordPageReached(clamped, now: now);
+    } else {
+      _khatmahPlan = plan.copyWith(currentPage: clamped);
+    }
+    notifyListeners();
+    await _storage.saveKhatmahPlan(_khatmahPlan);
+  }
+
+  Future<void> clearKhatmah() async {
+    _khatmahPlan = null;
+    notifyListeners();
+    await _storage.saveKhatmahPlan(null);
+  }
 }

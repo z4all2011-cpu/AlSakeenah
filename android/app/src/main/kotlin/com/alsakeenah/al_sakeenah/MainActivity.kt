@@ -1,5 +1,6 @@
 package com.alsakeenah.al_sakeenah
 
+import android.content.ClipData
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -87,35 +88,83 @@ class MainActivity : AudioServiceActivity() {
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, shareChannel)
             .setMethodCallHandler { call, result ->
-                if (call.method == "shareText") {
-                    val text = call.argument<String>("text")
-                    val subject = call.argument<String>("subject")
-                    val chooserTitle = call.argument<String>("chooserTitle")
-                    if (text.isNullOrBlank()) {
-                        result.error("INVALID_ARGS", "Text is required", null)
-                        return@setMethodCallHandler
-                    }
-                    try {
-                        val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                            type = "text/plain"
-                            putExtra(Intent.EXTRA_TEXT, text)
-                            if (!subject.isNullOrBlank()) {
-                                putExtra(Intent.EXTRA_SUBJECT, subject)
+                when (call.method) {
+                    "shareText" -> {
+                        val text = call.argument<String>("text")
+                        val subject = call.argument<String>("subject")
+                        val chooserTitle = call.argument<String>("chooserTitle")
+                        if (text.isNullOrBlank()) {
+                            result.error("INVALID_ARGS", "Text is required", null)
+                            return@setMethodCallHandler
+                        }
+                        try {
+                            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_TEXT, text)
+                                if (!subject.isNullOrBlank()) {
+                                    putExtra(Intent.EXTRA_SUBJECT, subject)
+                                }
                             }
+                            val chooser = Intent.createChooser(
+                                sendIntent,
+                                chooserTitle ?: "مشاركة تطبيق السكينة"
+                            ).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            startActivity(chooser)
+                            result.success(true)
+                        } catch (e: Exception) {
+                            result.error("SHARE_FAILED", e.message, null)
                         }
-                        val chooser = Intent.createChooser(
-                            sendIntent,
-                            chooserTitle ?: "مشاركة تطبيق السكينة"
-                        ).apply {
-                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        }
-                        startActivity(chooser)
-                        result.success(true)
-                    } catch (e: Exception) {
-                        result.error("SHARE_FAILED", e.message, null)
                     }
-                } else {
-                    result.notImplemented()
+
+                    "shareImage" -> {
+                        val bytes = call.argument<ByteArray>("bytes")
+                        val rawName = call.argument<String>("fileName") ?: "alsakeenah_ayah.png"
+                        val caption = call.argument<String>("caption")
+                        val chooserTitle = call.argument<String>("chooserTitle")
+                        if (bytes == null || bytes.isEmpty()) {
+                            result.error("INVALID_ARGS", "Image bytes are required", null)
+                            return@setMethodCallHandler
+                        }
+                        try {
+                            val safeName = rawName
+                                .replace(Regex("[^a-zA-Z0-9._-]"), "_")
+                                .let { if (it.endsWith(".png")) it else "$it.png" }
+                            val cardsDir = File(cacheDir, "shared_cards").apply {
+                                if (!exists()) mkdirs()
+                            }
+                            val outFile = File(cardsDir, safeName)
+                            outFile.writeBytes(bytes)
+
+                            val contentUri = FileProvider.getUriForFile(
+                                this,
+                                "$packageName.fileprovider",
+                                outFile
+                            )
+                            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                type = "image/png"
+                                putExtra(Intent.EXTRA_STREAM, contentUri)
+                                if (!caption.isNullOrBlank()) {
+                                    putExtra(Intent.EXTRA_TEXT, caption)
+                                }
+                                clipData = ClipData.newRawUri("Ayah Card", contentUri)
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                            val chooser = Intent.createChooser(
+                                sendIntent,
+                                chooserTitle ?: "مشاركة بطاقة الآية"
+                            ).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            startActivity(chooser)
+                            result.success(true)
+                        } catch (e: Exception) {
+                            result.error("SHARE_IMAGE_FAILED", e.message, null)
+                        }
+                    }
+
+                    else -> result.notImplemented()
                 }
             }
     }

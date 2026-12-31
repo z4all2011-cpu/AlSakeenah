@@ -4,4 +4,8 @@
     <cache-path
         name="updates"
         path="updates/" />
+    <!-- Temporary rendered PNG cards for sharing Quranic ayahs -->
+    <cache-path
+        name="shared_cards"
+        path="shared_cards/" />
 </paths>

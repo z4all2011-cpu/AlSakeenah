@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:provider/provider.dart';
 import '../config/reciters_config.dart';
+import '../data/adhkar_data.dart';
 import '../data/surahs_data.dart';
 import '../models/recent_play.dart';
 import '../models/surah.dart';
@@ -14,12 +15,14 @@ import '../services/share_service.dart';
 import '../services/update_service.dart';
 import '../utils/time_formatter.dart';
 import '../widgets/dedication_sheet.dart';
+import '../widgets/khatmah_sheet.dart';
 import '../widgets/mini_player.dart';
 import '../widgets/offline_settings_sheet.dart';
 import '../widgets/reciter_selector.dart';
 import '../widgets/surah_card.dart';
 import '../widgets/surah_reader_sheet.dart';
 import '../widgets/update_dialog.dart';
+import 'adhkar_screen.dart';
 import 'downloads_manager_screen.dart';
 import 'full_player_screen.dart';
 
@@ -329,12 +332,17 @@ class _HomeScreenState extends State<HomeScreen>
 
                     const SizedBox(height: 10),
 
-                    // Quick "Continue Reading" & Bookmarks Bar (hidden while typing in search)
-                    if (!isKeyboardVisible)
+                    // Quick "Continue Reading", Bookmarks, Adhkar & Khatmah Strip
+                    if (!isKeyboardVisible) ...[
                       Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
                         child: _ReadingResumeBar(library: library),
                       ),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                        child: _AdhkarAndKhatmahRow(library: library),
+                      ),
+                    ],
 
                     // Segmented Tabs: All Surahs / Favorites / Recently Played
                     Padding(
@@ -994,6 +1002,174 @@ class _ReadingResumeBar extends StatelessWidget {
                     ),
                   ),
                 ],
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _AdhkarAndKhatmahRow extends StatelessWidget {
+  final LibraryProvider library;
+
+  const _AdhkarAndKhatmahRow({required this.library});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+
+    final isMorning = DateTime.now().hour < 15;
+    final activeCategory =
+        isMorning ? AdhkarCategory.morning : AdhkarCategory.evening;
+    final items = AdhkarData.itemsForCategory(activeCategory);
+    final progress = library.getAdhkarProgressToday();
+    final completedAdhkar =
+        items.where((i) => (progress[i.id] ?? 0) >= i.targetCount).length;
+
+    final khatmah = library.khatmahPlan;
+    final String khatmahSubtitle;
+    if (khatmah == null) {
+      khatmahSubtitle = 'ابدأ ختمة يومية';
+    } else if (khatmah.isCompleted) {
+      khatmahSubtitle = 'مكتملة 100% ✓';
+    } else {
+      final rem = khatmah.remainingPagesToday();
+      khatmahSubtitle = rem == 0
+          ? 'تم ورد اليوم ✓ • ${khatmah.overallPercent}%'
+          : 'متبقي $rem ص • ${khatmah.overallPercent}%';
+    }
+
+    return Row(
+      children: [
+        // Adhkar & Tasbih Card
+        Expanded(
+          child: Material(
+            color: colorScheme.surface,
+            borderRadius: BorderRadius.circular(13),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(13),
+              onTap: () => AdhkarScreen.open(context),
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 8,
+                ),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(13),
+                  border: Border.all(
+                    color: colorScheme.secondary
+                        .withValues(alpha: isDark ? 0.35 : 0.42),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      activeCategory.icon,
+                      size: 17,
+                      color: colorScheme.secondary,
+                    ),
+                    const SizedBox(width: 7),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            'الأذكار والمسبحة',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.labelMedium?.copyWith(
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          Text(
+                            completedAdhkar > 0
+                                ? '${activeCategory.shortLabel}: $completedAdhkar/${items.length}'
+                                : 'صباح • مساء • أوفلاين',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              fontSize: 10.5,
+                              color:
+                                  colorScheme.onSurface.withValues(alpha: 0.6),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        // Daily Khatmah Tracker Card
+        Expanded(
+          child: Material(
+            color: khatmah != null
+                ? colorScheme.primaryContainer.withValues(
+                    alpha: isDark ? 0.25 : 0.38,
+                  )
+                : colorScheme.surface,
+            borderRadius: BorderRadius.circular(13),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(13),
+              onTap: () => KhatmahSheet.show(context),
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 8,
+                ),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(13),
+                  border: Border.all(
+                    color: khatmah != null
+                        ? colorScheme.primary.withValues(alpha: 0.4)
+                        : colorScheme.outlineVariant,
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.track_changes_rounded,
+                      size: 17,
+                      color: colorScheme.primary,
+                    ),
+                    const SizedBox(width: 7),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            'ورد الختمة اليومي',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.labelMedium?.copyWith(
+                              fontWeight: FontWeight.w800,
+                              color: colorScheme.primary,
+                            ),
+                          ),
+                          Text(
+                            khatmahSubtitle,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              fontSize: 10.5,
+                              color:
+                                  colorScheme.onSurface.withValues(alpha: 0.65),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),

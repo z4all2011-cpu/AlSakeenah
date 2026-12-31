@@ -1,8 +1,10 @@
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../config/reciters_config.dart';
+import '../models/khatmah_plan.dart';
 import '../models/reading_position.dart';
 import '../models/recent_play.dart';
+import 'tafsir_service.dart';
 
 /// خدمة التخزين المحلي الدائم باستخدام SharedPreferences:
 /// تحفظ الوضع اللوني، القارئ المختار، آخر سورة ودقيقة توقف، المفضلة،
@@ -22,6 +24,13 @@ class StorageService {
   static const _kPerSurahReadingPositions = 'per_surah_reading_positions_v1';
   static const _kAyahBookmarks = 'ayah_bookmarks_v1';
   static const _kDismissedUpdateVersion = 'dismissed_update_version';
+  static const _kAdhkarProgressDate = 'adhkar_progress_date_v1';
+  static const _kAdhkarProgressMap = 'adhkar_progress_map_v1';
+  static const _kAdhkarFontSize = 'adhkar_font_size_v1';
+  static const _kTasbihTotalCount = 'tasbih_total_count_v1';
+  static const _kUseUthmanicFont = 'quran_use_uthmanic_font_v1';
+  static const _kPreferredTafsirId = 'preferred_tafsir_id_v1';
+  static const _kKhatmahPlan = 'khatmah_plan_v1';
 
   final SharedPreferences _prefs;
 
@@ -224,6 +233,108 @@ class StorageService {
       await _prefs.remove(_kDismissedUpdateVersion);
     } else {
       await _prefs.setString(_kDismissedUpdateVersion, cleaned);
+    }
+  }
+
+  // --- Daily Adhkar Progress & Electronic Tasbih ---
+  static const double defaultAdhkarFontSize = 19.0;
+  static const double minAdhkarFontSize = 15.0;
+  static const double maxAdhkarFontSize = 28.0;
+
+  static String formatDateKey(DateTime date) {
+    final y = date.year.toString().padLeft(4, '0');
+    final m = date.month.toString().padLeft(2, '0');
+    final d = date.day.toString().padLeft(2, '0');
+    return '$y-$m-$d';
+  }
+
+  /// Returns saved Adhkar tap counts for [now]'s calendar day (`YYYY-MM-DD`).
+  /// Automatically returns an empty map when the stored date belongs to a previous day.
+  Map<String, int> getAdhkarProgress({DateTime? now}) {
+    final todayKey = formatDateKey(now ?? DateTime.now());
+    final savedDate = _prefs.getString(_kAdhkarProgressDate);
+    if (savedDate != todayKey) return {};
+
+    final raw = _prefs.getString(_kAdhkarProgressMap);
+    if (raw == null || raw.isEmpty) return {};
+    try {
+      final decoded = jsonDecode(raw) as Map<String, dynamic>;
+      final result = <String, int>{};
+      for (final entry in decoded.entries) {
+        final count = entry.value is int
+            ? entry.value as int
+            : int.tryParse(entry.value.toString());
+        if (count != null && count > 0) {
+          result[entry.key] = count;
+        }
+      }
+      return result;
+    } catch (_) {
+      return {};
+    }
+  }
+
+  Future<void> saveAdhkarProgress(
+    Map<String, int> progress, {
+    DateTime? now,
+  }) async {
+    final todayKey = formatDateKey(now ?? DateTime.now());
+    final cleaned = <String, int>{};
+    progress.forEach((key, value) {
+      if (value > 0) cleaned[key] = value;
+    });
+    await Future.wait([
+      _prefs.setString(_kAdhkarProgressDate, todayKey),
+      _prefs.setString(_kAdhkarProgressMap, jsonEncode(cleaned)),
+    ]);
+  }
+
+  double get adhkarFontSize {
+    final stored = _prefs.getDouble(_kAdhkarFontSize) ?? defaultAdhkarFontSize;
+    return stored.clamp(minAdhkarFontSize, maxAdhkarFontSize);
+  }
+
+  Future<void> setAdhkarFontSize(double size) => _prefs.setDouble(
+        _kAdhkarFontSize,
+        size.clamp(minAdhkarFontSize, maxAdhkarFontSize),
+      );
+
+  int get tasbihTotalCount => _prefs.getInt(_kTasbihTotalCount) ?? 0;
+
+  Future<void> setTasbihTotalCount(int count) =>
+      _prefs.setInt(_kTasbihTotalCount, count < 0 ? 0 : count);
+
+  // --- Mushaf Font Style (Regular Amiri vs Uthmanic HAFS) ---
+  bool get useUthmanicFont => _prefs.getBool(_kUseUthmanicFont) ?? false;
+
+  Future<void> setUseUthmanicFont(bool value) =>
+      _prefs.setBool(_kUseUthmanicFont, value);
+
+  // --- Preferred Tafsir Edition (muyassar / saadi) ---
+  String get preferredTafsirId {
+    final stored = _prefs.getString(_kPreferredTafsirId);
+    return TafsirEdition.byId(stored ?? TafsirEdition.muyassarId).id;
+  }
+
+  Future<void> setPreferredTafsirId(String id) =>
+      _prefs.setString(_kPreferredTafsirId, TafsirEdition.byId(id).id);
+
+  // --- Daily Khatmah Tracker Plan ---
+  KhatmahPlan? get khatmahPlan {
+    final raw = _prefs.getString(_kKhatmahPlan);
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      return KhatmahPlan.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> saveKhatmahPlan(KhatmahPlan? plan) async {
+    if (plan == null) {
+      await _prefs.remove(_kKhatmahPlan);
+    } else {
+      await _prefs.setString(_kKhatmahPlan, jsonEncode(plan.toJson()));
     }
   }
 }

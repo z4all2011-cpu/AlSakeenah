@@ -1,8 +1,11 @@
+import 'dart:convert';
 import 'dart:io';
 import 'package:al_sakeenah/config/app_config.dart';
 import 'package:al_sakeenah/config/reciters_config.dart';
+import 'package:al_sakeenah/data/adhkar_data.dart';
 import 'package:al_sakeenah/data/surah_info_data.dart';
 import 'package:al_sakeenah/data/surahs_data.dart';
+import 'package:al_sakeenah/models/khatmah_plan.dart';
 import 'package:al_sakeenah/models/reading_position.dart';
 import 'package:al_sakeenah/models/reciter.dart';
 import 'package:al_sakeenah/models/sleep_timer_mode.dart';
@@ -11,14 +14,36 @@ import 'package:al_sakeenah/models/surah_text.dart';
 import 'package:al_sakeenah/providers/audio_provider.dart';
 import 'package:al_sakeenah/providers/library_provider.dart';
 import 'package:al_sakeenah/services/audio_repository.dart';
+import 'package:al_sakeenah/services/ayah_audio_service.dart';
 import 'package:al_sakeenah/services/ayah_sync_service.dart';
 import 'package:al_sakeenah/services/bulk_download_service.dart';
 import 'package:al_sakeenah/services/storage_service.dart';
+import 'package:al_sakeenah/services/tafsir_service.dart';
 import 'package:al_sakeenah/services/update_service.dart';
 import 'package:al_sakeenah/utils/time_formatter.dart';
 import 'package:al_sakeenah/widgets/dedication_sheet.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+
+class _FakeHttpClient extends http.BaseClient {
+  final Future<http.Response> Function(Uri url) handler;
+  int requestCount = 0;
+
+  _FakeHttpClient(this.handler);
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    requestCount++;
+    final resp = await handler(request.url);
+    return http.StreamedResponse(
+      Stream<List<int>>.value(resp.bodyBytes),
+      resp.statusCode,
+      headers: resp.headers,
+      request: request,
+    );
+  }
+}
 
 class _FakeAudioRepository extends AudioRepository {
   final Set<int> storedSurahs;
@@ -662,6 +687,343 @@ $arm64Hash  AlSakeenah-v1.1.0-arm64.apk
         ),
         isFalse,
       );
+    });
+  });
+
+  group('AdhkarData & daily progress persistence', () {
+    test('provides authentic non-empty Adhkar across all 4 categories with unique IDs', () {
+      for (final category in AdhkarCategory.values) {
+        final items = AdhkarData.itemsForCategory(category);
+        expect(items.isNotEmpty, isTrue);
+        for (final item in items) {
+          expect(item.id.isNotEmpty, isTrue);
+          expect(item.title.trim().isNotEmpty, isTrue);
+          expect(item.text.trim().isNotEmpty, isTrue);
+          expect(item.virtue.trim().isNotEmpty, isTrue);
+          expect(item.targetCount, greaterThan(0));
+        }
+      }
+
+      final allIds = AdhkarData.allAdhkar.map((e) => e.id).toList();
+      expect(allIds.toSet().length, allIds.length);
+    });
+
+    test('persists Adhkar counters for the same day and auto-resets on the next day', () async {
+      SharedPreferences.setMockInitialValues({});
+      final storage = await StorageService.init();
+
+      final dayOne = DateTime(2026, 12, 31, 8, 30);
+      final dayOneLater = DateTime(2026, 12, 31, 21, 15);
+      final nextDay = DateTime(2027, 1, 1, 6, 0);
+
+      await storage.saveAdhkarProgress(
+        {'m_01': 1, 'm_02': 2, 't_01': 33},
+        now: dayOne,
+      );
+      await storage.setTasbihTotalCount(120);
+
+      // Same calendar day -> progress survives reload
+      final reloaded = await StorageService.init();
+      final sameDayProgress = reloaded.getAdhkarProgress(now: dayOneLater);
+      expect(sameDayProgress['m_01'], 1);
+      expect(sameDayProgress['m_02'], 2);
+      expect(sameDayProgress['t_01'], 33);
+      expect(reloaded.tasbihTotalCount, 120);
+
+      // Next calendar day -> daily Adhkar progress resets automatically
+      final nextDayProgress = reloaded.getAdhkarProgress(now: nextDay);
+      expect(nextDayProgress, isEmpty);
+      // Cumulative Tasbih total persists across days
+      expect(reloaded.tasbihTotalCount, 120);
+    });
+  });
+
+  group('TafsirService parsing & offline disk cache', () {
+    test('parses both AlQuran Cloud and jsDelivr Tafsir Muyassar JSON formats', () {
+      final primary = SurahTafsir.fromAlQuranCloudJson({
+        'code': 200,
+        'data': {
+          'number': 112,
+          'ayahs': [
+            {
+              'numberInSurah': 1,
+              'text': 'قل -أيها الرسول-: هو الله المتفرد بالألوهية والربوبية.',
+            },
+            {
+              'numberInSurah': 2,
+              'text': 'الله وحده المقصود في قضاء الحوائج والرغائب.',
+            },
+          ],
+        },
+      });
+      expect(primary.surahNumber, 112);
+      expect(primary.ayahs.length, 2);
+      expect(primary.textForAyah(1), contains('المتفرد'));
+      expect(primary.textForAyah(2), contains('المقصود'));
+
+      final fallback = SurahTafsir.fromJsDelivrJson([
+        {'ayah': 1, 'surah': 112, 'text': 'تفسير الآية الأولى'},
+        {'ayah': 2, 'surah': 112, 'text': 'تفسير الآية الثانية'},
+      ], surahNumber: 112);
+      expect(fallback.surahNumber, 112);
+      expect(fallback.textForAyah(1), 'تفسير الآية الأولى');
+      expect(fallback.textForAyah(2), 'تفسير الآية الثانية');
+    });
+
+    test('fetches Surah Tafsir once, caches to disk, and serves 100% offline thereafter', () async {
+      final tempDir = await Directory.systemTemp.createTemp('alsakeenah_tafsir_');
+      try {
+        final samplePayload = jsonEncode({
+          'code': 200,
+          'data': {
+            'number': 112,
+            'ayahs': [
+              {
+                'numberInSurah': 1,
+                'text': 'قل -أيها الرسول-: هو الله الأحد.',
+              },
+              {
+                'numberInSurah': 2,
+                'text': 'الله الصمد المقصود في قضاء الحوائج.',
+              },
+            ],
+          },
+        });
+
+        final onlineClient = _FakeHttpClient((url) async {
+          return http.Response.bytes(
+            utf8.encode(samplePayload),
+            200,
+            headers: {'content-type': 'application/json; charset=utf-8'},
+          );
+        });
+
+        final service1 = TafsirService(
+          client: onlineClient,
+          cacheDirProvider: () async => tempDir,
+        );
+
+        expect(await service1.isCached(112), isFalse);
+        final firstLoad = await service1.getSurahTafsir(112);
+        expect(firstLoad.fromCache, isFalse);
+        expect(firstLoad.textForAyah(1), contains('الأحد'));
+        expect(onlineClient.requestCount, 1);
+        expect(await service1.isCached(112), isTrue);
+
+        // Fresh service with an offline client that always throws -> must serve from disk cache!
+        final offlineClient = _FakeHttpClient((_) async {
+          throw const SocketException('No internet');
+        });
+        final service2 = TafsirService(
+          client: offlineClient,
+          cacheDirProvider: () async => tempDir,
+        );
+
+        final cachedLoad = await service2.getSurahTafsir(112);
+        expect(cachedLoad.fromCache, isTrue);
+        expect(cachedLoad.textForAyah(2), contains('الصمد'));
+        expect(offlineClient.requestCount, 0);
+
+        // Uncached surah while offline throws TafsirFetchException cleanly
+        await expectLater(
+          service2.getSurahTafsir(113),
+          throwsA(isA<TafsirFetchException>()),
+        );
+      } finally {
+        await tempDir.delete(recursive: true);
+      }
+    });
+
+    test('isolates disk cache between Muyassar and Saadi for the same Surah', () async {
+      final tempDir =
+          await Directory.systemTemp.createTemp('alsakeenah_multi_tafsir_');
+      try {
+        final muyassarPayload = jsonEncode({
+          'code': 200,
+          'data': {
+            'number': 112,
+            'ayahs': [
+              {'numberInSurah': 1, 'text': 'نص التفسير الميسر للإخلاص'},
+            ],
+          },
+        });
+        final saadiPayload = jsonEncode([
+          {'ayah': 1, 'surah': 112, 'text': 'نص تفسير السعدي للإخلاص'},
+        ]);
+
+        final client = _FakeHttpClient((url) async {
+          if (url.toString().contains('ar-tafseer-al-saddi')) {
+            return http.Response.bytes(utf8.encode(saadiPayload), 200);
+          }
+          return http.Response.bytes(utf8.encode(muyassarPayload), 200);
+        });
+
+        final service = TafsirService(
+          client: client,
+          cacheDirProvider: () async => tempDir,
+        );
+
+        final m = await service.getSurahTafsir(
+          112,
+          tafsirId: TafsirEdition.muyassarId,
+        );
+        expect(m.textForAyah(1), 'نص التفسير الميسر للإخلاص');
+        expect(
+          await service.isCached(112, tafsirId: TafsirEdition.muyassarId),
+          isTrue,
+        );
+        expect(
+          await service.isCached(112, tafsirId: TafsirEdition.saadiId),
+          isFalse,
+        );
+
+        final s = await service.getSurahTafsir(
+          112,
+          tafsirId: TafsirEdition.saadiId,
+        );
+        expect(s.textForAyah(1), 'نص تفسير السعدي للإخلاص');
+        expect(
+          await service.isCached(112, tafsirId: TafsirEdition.saadiId),
+          isTrue,
+        );
+
+        // Both now serve cleanly offline from their separate cache folders
+        final offlineService = TafsirService(
+          client: _FakeHttpClient((_) async => throw const SocketException('offline')),
+          cacheDirProvider: () async => tempDir,
+        );
+        final cachedM = await offlineService.getSurahTafsir(
+          112,
+          tafsirId: TafsirEdition.muyassarId,
+        );
+        final cachedS = await offlineService.getSurahTafsir(
+          112,
+          tafsirId: TafsirEdition.saadiId,
+        );
+        expect(cachedM.fromCache, isTrue);
+        expect(cachedS.fromCache, isTrue);
+        expect(cachedM.textForAyah(1), 'نص التفسير الميسر للإخلاص');
+        expect(cachedS.textForAyah(1), 'نص تفسير السعدي للإخلاص');
+      } finally {
+        await tempDir.delete(recursive: true);
+      }
+    });
+  });
+
+  group('KhatmahPlan, HifzRangeProgress & Reader Preferences', () {
+    test('computes daily targets, auto-links reading pages, and resets daily count next day', () async {
+      final day1 = DateTime(2026, 12, 31, 9, 0);
+      final day2 = DateTime(2027, 1, 1, 8, 0);
+
+      expect(KhatmahPlan.create(targetDays: 15, now: day1).dailyTargetPages, 40);
+      expect(KhatmahPlan.create(targetDays: 30, now: day1).dailyTargetPages, 20);
+      expect(KhatmahPlan.create(targetDays: 60, now: day1).dailyTargetPages, 10);
+
+      var plan = KhatmahPlan.create(targetDays: 30, initialPage: 0, now: day1);
+      plan = plan.recordPageReached(12, now: day1);
+      expect(plan.currentPage, 12);
+      expect(plan.pagesReadToday(now: day1), 12);
+      expect(plan.remainingPagesToday(now: day1), 8);
+      expect(plan.overallPercent, 2);
+      expect(plan.nextPageToRead, 13);
+
+      // Completing today's wird
+      plan = plan.recordPageReached(20, now: day1);
+      expect(plan.pagesReadToday(now: day1), 20);
+      expect(plan.remainingPagesToday(now: day1), 0);
+
+      // Next day resets daily counter while keeping overall progress
+      expect(plan.pagesReadToday(now: day2), 0);
+      expect(plan.remainingPagesToday(now: day2), 20);
+      expect(plan.currentPage, 20);
+
+      // Surah page lookup verification
+      expect(KhatmahPlan.surahNumberForPage(1), 1);
+      expect(KhatmahPlan.surahNumberForPage(2), 2);
+      expect(KhatmahPlan.surahNumberForPage(293), 18);
+      expect(KhatmahPlan.surahNumberForPage(604), 114);
+
+      // Verify automatic linkage via LibraryProvider.saveReadingPosition
+      SharedPreferences.setMockInitialValues({});
+      final storage = await StorageService.init();
+      final library = LibraryProvider(storage, _FakeAudioRepository(storage));
+      await library.startOrUpdateKhatmah(targetDays: 30, initialPage: 0);
+      await library.saveReadingPosition(
+        ReadingPosition(
+          surahNumber: 2,
+          pageNumber: 5,
+          pageIndex: 3,
+          ayahNumber: 25,
+          updatedAt: DateTime.now(),
+        ),
+      );
+      expect(library.khatmahPlan?.currentPage, 5);
+      expect(library.khatmahPlan?.pagesReadToday(), 5);
+    });
+
+    test('advances HifzRangeProgress across per-ayah repeats, range loops, and infinite mode', () {
+      const finite = HifzRangeConfig(
+        startAyah: 1,
+        endAyah: 2,
+        rangeRepeatCount: 2,
+        perAyahRepeatCount: 2,
+      );
+      var p = HifzRangeProgress.initial(finite);
+      expect((p.currentAyah, p.currentAyahPass, p.currentRangePass), (1, 1, 1));
+      expect(p.peekNextAyah(finite), 1);
+
+      p = p.advance(finite);
+      expect((p.currentAyah, p.currentAyahPass, p.currentRangePass), (1, 2, 1));
+      expect(p.peekNextAyah(finite), 2);
+
+      p = p.advance(finite);
+      expect((p.currentAyah, p.currentAyahPass, p.currentRangePass), (2, 1, 1));
+
+      p = p.advance(finite);
+      expect((p.currentAyah, p.currentAyahPass, p.currentRangePass), (2, 2, 1));
+      expect(p.peekNextAyah(finite), 1);
+
+      // Second pass of the range
+      p = p.advance(finite);
+      expect((p.currentAyah, p.currentAyahPass, p.currentRangePass), (1, 1, 2));
+      p = p.advance(finite); // (1, 2, 2)
+      p = p.advance(finite); // (2, 1, 2)
+      p = p.advance(finite); // (2, 2, 2)
+      expect(p.isFinished, isFalse);
+      expect(p.peekNextAyah(finite), isNull);
+
+      p = p.advance(finite);
+      expect(p.isFinished, isTrue);
+
+      // Infinite mode never finishes
+      const infinite = HifzRangeConfig(
+        startAyah: 5,
+        endAyah: 6,
+        rangeRepeatCount: 0,
+        perAyahRepeatCount: 1,
+      );
+      var inf = HifzRangeProgress.initial(infinite);
+      for (var i = 0; i < 10; i++) {
+        inf = inf.advance(infinite);
+        expect(inf.isFinished, isFalse);
+      }
+      expect(inf.currentRangePass, greaterThan(3));
+    });
+
+    test('persists Uthmanic HAFS font preference and preferred Tafsir edition', () async {
+      SharedPreferences.setMockInitialValues({});
+      final storage = await StorageService.init();
+      final library = LibraryProvider(storage, _FakeAudioRepository(storage));
+
+      expect(library.useUthmanicFont, isFalse);
+      expect(library.preferredTafsirId, TafsirEdition.muyassarId);
+
+      await library.setUseUthmanicFont(true);
+      await library.setPreferredTafsirId(TafsirEdition.saadiId);
+
+      final reloadedStorage = await StorageService.init();
+      expect(reloadedStorage.useUthmanicFont, isTrue);
+      expect(reloadedStorage.preferredTafsirId, TafsirEdition.saadiId);
     });
   });
 }
