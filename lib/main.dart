@@ -27,9 +27,13 @@ Future<void> main() async {
       androidNotificationChannelId: 'com.alsakeenah.al_sakeenah.audio',
       androidNotificationChannelName: 'تلاوات السكينة',
       androidNotificationChannelDescription:
-          'أزرار التحكم في تشغيل التلاوات القرآنية في الخلفية',
-      androidNotificationOngoing: true,
+          'أزرار التحكم في تشغيل التلاوات القرآنية في الخلفية وشاشة القفل',
+      androidNotificationIcon: 'drawable/ic_stat_alsakeenah',
+      notificationColor: Color(0xFF0F5132),
+      androidShowNotificationBadge: false,
+      androidNotificationOngoing: false,
       androidStopForegroundOnPause: true,
+      androidNotificationClickStartsActivity: true,
     ),
   );
 

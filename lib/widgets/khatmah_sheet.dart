@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import '../data/surahs_data.dart';
 import '../models/khatmah_plan.dart';
 import '../providers/library_provider.dart';
+import 'reminders_widget_sheet.dart';
 import 'surah_reader_sheet.dart';
 
 /// نافذة إعداد ومتابعة «الختمة اليومية» (604 صفحات):
@@ -171,6 +172,14 @@ class _KhatmahSheetState extends State<KhatmahSheet> {
                             ),
                           ),
                         ],
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'تذكير ورد الختمة',
+                      onPressed: () => RemindersWidgetSheet.show(context),
+                      icon: const Icon(
+                        Icons.notifications_active_outlined,
+                        size: 21,
                       ),
                     ),
                     IconButton(

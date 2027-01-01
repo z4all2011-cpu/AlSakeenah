@@ -117,6 +117,7 @@ class AudioProvider extends ChangeNotifier {
     _handler.onSkipNextCallback = playNext;
     _handler.onSkipPreviousCallback = playPrevious;
     _handler.onTrackCompletedCallback = _handleTrackCompleted;
+    _handler.onStopCallback = _handleStoppedFromNotification;
 
     _posSub = _handler.positionStream.listen((pos) {
       if (!_isSessionLoadedInPlayer) return;
@@ -207,6 +208,9 @@ class AudioProvider extends ChangeNotifier {
         title: surah.fullName,
         artist: activeReciter.displayName,
         album: 'السكينة - تلاوات قرآنية',
+        artUri: Uri.parse(
+          'android.resource://com.alsakeenah.al_sakeenah/mipmap/ic_launcher',
+        ),
         extras: {
           'surahNumber': surah.number,
           'reciterId': activeReciter.id,
@@ -389,6 +393,14 @@ class AudioProvider extends ChangeNotifier {
     } finally {
       _isHandlingCompletion = false;
     }
+  }
+
+  Future<void> _handleStoppedFromNotification() async {
+    _isPlaying = false;
+    _isLoading = false;
+    _isSessionLoadedInPlayer = false;
+    await _persistWithHistory();
+    notifyListeners();
   }
 
   /// Fast disk-only position save during active playback (does NOT rebuild HomeScreen).

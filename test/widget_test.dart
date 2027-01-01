@@ -8,6 +8,7 @@ import 'package:al_sakeenah/data/surahs_data.dart';
 import 'package:al_sakeenah/models/khatmah_plan.dart';
 import 'package:al_sakeenah/models/reading_position.dart';
 import 'package:al_sakeenah/models/reciter.dart';
+import 'package:al_sakeenah/models/reminder_settings.dart';
 import 'package:al_sakeenah/models/sleep_timer_mode.dart';
 import 'package:al_sakeenah/models/surah.dart';
 import 'package:al_sakeenah/models/surah_text.dart';
@@ -1047,6 +1048,81 @@ $arm64Hash  AlSakeenah-v1.1.0-arm64.apk
       final reloadedStorage = await StorageService.init();
       expect(reloadedStorage.useUthmanicFont, isTrue);
       expect(reloadedStorage.preferredTafsirId, TafsirEdition.saadiId);
+    });
+  });
+
+  group('ReminderSettings persistence & Friday schedule calculation', () {
+    test('provides 5 default reminders and persists edited times and sound/silent mode', () async {
+      SharedPreferences.setMockInitialValues({});
+      final storage = await StorageService.init();
+
+      final initial = storage.reminderSettings;
+      expect(initial.useSound, isTrue);
+      expect(initial.orderedItems.length, 5);
+      expect(initial.itemById(ReminderSettings.idMorningAdhkar).hour, 7);
+      expect(initial.itemById(ReminderSettings.idEveningAdhkar).hour, 17);
+      expect(initial.itemById(ReminderSettings.idSurahKahf).hour, 10);
+      expect(initial.itemById(ReminderSettings.idSurahKahf).isFridayOnly, isTrue);
+      expect(initial.itemById(ReminderSettings.idKhatmahWird).hour, 21);
+      expect(initial.itemById(ReminderSettings.idSalawatDhikr).hour, 14);
+      expect(initial.itemById(ReminderSettings.idSalawatDhikr).enabled, isFalse);
+
+      // Switch to silent mode and customize Morning + Kahf times
+      var updated = initial.copyWithSound(false);
+      updated = updated.copyWithItem(
+        updated
+            .itemById(ReminderSettings.idMorningAdhkar)
+            .copyWith(enabled: true, hour: 6, minute: 30),
+      );
+      updated = updated.copyWithItem(
+        updated
+            .itemById(ReminderSettings.idSurahKahf)
+            .copyWith(enabled: true, hour: 11, minute: 15),
+      );
+      await storage.saveReminderSettings(updated);
+
+      // Reload from SharedPreferences
+      final reloaded = (await StorageService.init()).reminderSettings;
+      expect(reloaded.useSound, isFalse);
+      expect(reloaded.enabledCount, 2);
+      expect(reloaded.itemById(ReminderSettings.idMorningAdhkar).enabled, isTrue);
+      expect(reloaded.itemById(ReminderSettings.idMorningAdhkar).hour, 6);
+      expect(reloaded.itemById(ReminderSettings.idMorningAdhkar).minute, 30);
+      expect(reloaded.itemById(ReminderSettings.idSurahKahf).enabled, isTrue);
+      expect(reloaded.itemById(ReminderSettings.idSurahKahf).hour, 11);
+      expect(reloaded.itemById(ReminderSettings.idSurahKahf).minute, 15);
+    });
+
+    test('computes exact next Friday trigger for Surah Al-Kahf and next daily trigger', () {
+      final defaults = ReminderSettings.defaults();
+      final kahf = defaults.itemById(ReminderSettings.idSurahKahf); // Friday 10:00
+      final morning = defaults.itemById(ReminderSettings.idMorningAdhkar); // Daily 07:00
+
+      // Wednesday 2027-01-06 09:00 -> Friday 2027-01-08 10:00
+      final wed = DateTime(2027, 1, 6, 9, 0);
+      final nextFromWed = ReminderSettings.computeNextTriggerTime(kahf, now: wed);
+      expect(nextFromWed.weekday, DateTime.friday);
+      expect(nextFromWed, DateTime(2027, 1, 8, 10, 0));
+
+      // Friday 2027-01-08 08:30 (before 10:00) -> same Friday 10:00
+      final friBefore = DateTime(2027, 1, 8, 8, 30);
+      final nextFromFriBefore =
+          ReminderSettings.computeNextTriggerTime(kahf, now: friBefore);
+      expect(nextFromFriBefore, DateTime(2027, 1, 8, 10, 0));
+
+      // Friday 2027-01-08 10:30 (after 10:00) -> next Friday 2027-01-15 10:00
+      final friAfter = DateTime(2027, 1, 8, 10, 30);
+      final nextFromFriAfter =
+          ReminderSettings.computeNextTriggerTime(kahf, now: friAfter);
+      expect(nextFromFriAfter.weekday, DateTime.friday);
+      expect(nextFromFriAfter, DateTime(2027, 1, 15, 10, 0));
+
+      // Daily reminder after 07:00 rolls to tomorrow 07:00
+      final nextMorning = ReminderSettings.computeNextTriggerTime(
+        morning,
+        now: DateTime(2027, 1, 6, 8, 0),
+      );
+      expect(nextMorning, DateTime(2027, 1, 7, 7, 0));
     });
   });
 }

@@ -12,6 +12,7 @@ class QuranAudioHandler extends BaseAudioHandler with SeekHandler {
   Future<void> Function()? onSkipNextCallback;
   Future<void> Function()? onSkipPreviousCallback;
   Future<void> Function()? onTrackCompletedCallback;
+  Future<void> Function()? onStopCallback;
 
   StreamSubscription<PlaybackEvent>? _eventSub;
   StreamSubscription<PlayerState>? _playerStateSub;
@@ -118,7 +119,10 @@ class QuranAudioHandler extends BaseAudioHandler with SeekHandler {
     }
 
     if (autoPlay) {
-      await _player.play();
+      final session = await AudioSession.instance;
+      if (await session.setActive(true)) {
+        await _player.play();
+      }
     }
     return loadedDuration;
   }
@@ -144,6 +148,7 @@ class QuranAudioHandler extends BaseAudioHandler with SeekHandler {
   @override
   Future<void> stop() async {
     await _player.stop();
+    await onStopCallback?.call();
     await super.stop();
   }
 

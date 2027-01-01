@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../data/adhkar_data.dart';
 import '../providers/library_provider.dart';
 import '../services/storage_service.dart';
+import '../widgets/reminders_widget_sheet.dart';
 
 /// شاشة أذكار الصباح والمساء وبعد الصلاة والمسبحة الإلكترونية (100% أوفلاين):
 /// - بطاقات تفاعلية هادئة مع اهتزاز خفيف وتقدّم بصري واضح.
@@ -200,6 +201,11 @@ class _AdhkarScreenState extends State<AdhkarScreen>
           ),
         ),
         actions: [
+          IconButton(
+            tooltip: 'تذكيرات الأذكار',
+            onPressed: () => RemindersWidgetSheet.show(context),
+            icon: const Icon(Icons.notifications_active_outlined, size: 21),
+          ),
           IconButton(
             tooltip: 'إعادة ضبط العدّادات',
             onPressed: _confirmResetCurrentTab,

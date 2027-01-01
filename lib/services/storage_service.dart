@@ -4,6 +4,7 @@ import '../config/reciters_config.dart';
 import '../models/khatmah_plan.dart';
 import '../models/reading_position.dart';
 import '../models/recent_play.dart';
+import '../models/reminder_settings.dart';
 import 'tafsir_service.dart';
 
 /// خدمة التخزين المحلي الدائم باستخدام SharedPreferences:
@@ -32,6 +33,7 @@ class StorageService {
   static const _kUseUthmanicFont = 'quran_use_uthmanic_font_v1';
   static const _kPreferredTafsirId = 'preferred_tafsir_id_v1';
   static const _kKhatmahPlan = 'khatmah_plan_v1';
+  static const _kReminderSettings = 'reminder_settings_v1';
 
   final SharedPreferences _prefs;
 
@@ -344,4 +346,20 @@ class StorageService {
       await _prefs.setString(_kKhatmahPlan, jsonEncode(plan.toJson()));
     }
   }
+
+  // --- Gentle Offline Reminders Settings ---
+  ReminderSettings get reminderSettings {
+    final raw = _prefs.getString(_kReminderSettings);
+    if (raw == null || raw.isEmpty) return ReminderSettings.defaults();
+    try {
+      return ReminderSettings.fromJson(
+        jsonDecode(raw) as Map<String, dynamic>,
+      );
+    } catch (_) {
+      return ReminderSettings.defaults();
+    }
+  }
+
+  Future<void> saveReminderSettings(ReminderSettings settings) =>
+      _prefs.setString(_kReminderSettings, jsonEncode(settings.toJson()));
 }

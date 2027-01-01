@@ -1,23 +1,24 @@
-import 'dart:io';
+import 'dart:async';
+import 'package:audio_service/audio_service.dart';
 import 'package:flutter/material.dart';
-import 'package:permission_handler/permission_handler.dart';
 import 'package:provider/provider.dart';
 import '../config/reciters_config.dart';
 import '../data/adhkar_data.dart';
 import '../data/surahs_data.dart';
+import '../models/khatmah_plan.dart';
 import '../models/recent_play.dart';
 import '../models/surah.dart';
 import '../providers/audio_provider.dart';
 import '../providers/download_provider.dart';
 import '../providers/library_provider.dart';
 import '../providers/theme_provider.dart';
+import '../services/reminder_service.dart';
 import '../services/share_service.dart';
 import '../services/update_service.dart';
 import '../utils/time_formatter.dart';
 import '../widgets/dedication_sheet.dart';
 import '../widgets/khatmah_sheet.dart';
 import '../widgets/mini_player.dart';
-import '../widgets/offline_settings_sheet.dart';
 import '../widgets/reciter_selector.dart';
 import '../widgets/surah_card.dart';
 import '../widgets/surah_reader_sheet.dart';
@@ -39,6 +40,7 @@ class _HomeScreenState extends State<HomeScreen>
   late final TabController _tabController;
   final TextEditingController _searchController = TextEditingController();
   final UpdateService _updateService = UpdateService();
+  StreamSubscription<bool>? _audioNotificationSub;
   String? _lastShownError;
   static bool _didSilentUpdateCheck = false;
 
@@ -46,8 +48,78 @@ class _HomeScreenState extends State<HomeScreen>
   void initState() {
     super.initState();
     _tabController = TabController(length: 3, vsync: this);
-    _requestNotificationPermissionIfNeeded();
+    _bindNotificationInteractions();
     _scheduleSilentUpdateCheck();
+  }
+
+  void _bindNotificationInteractions() {
+    // Tapping the ongoing media playback notification opens FullPlayerScreen directly
+    _audioNotificationSub = AudioService.notificationClicked.listen((clicked) {
+      if (!clicked || !mounted) return;
+      final audio = context.read<AudioProvider>();
+      if (audio.hasActiveSurah && (ModalRoute.of(context)?.isCurrent ?? true)) {
+        FullPlayerScreen.open(context);
+      }
+    });
+
+    // Tapping a scheduled gentle reminder opens its exact screen directly
+    ReminderService.setOnReminderTapListener(_handleReminderTarget);
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      final initialTarget = await ReminderService.consumeInitialTarget();
+      if (initialTarget != null && initialTarget.isNotEmpty && mounted) {
+        _handleReminderTarget(initialTarget);
+      }
+    });
+  }
+
+  void _handleReminderTarget(String target) {
+    if (!mounted) return;
+    switch (target) {
+      case 'adhkar_morning':
+        AdhkarScreen.open(context, initialCategory: AdhkarCategory.morning);
+        break;
+      case 'adhkar_evening':
+        AdhkarScreen.open(context, initialCategory: AdhkarCategory.evening);
+        break;
+      case 'adhkar_tasbih':
+        AdhkarScreen.open(context, initialCategory: AdhkarCategory.tasbih);
+        break;
+      case 'surah_kahf':
+        SurahReaderSheet.show(
+          context,
+          initialTabIndex: 0,
+          initialSurahNumber: 18,
+        );
+        break;
+      case 'khatmah':
+        final library = context.read<LibraryProvider>();
+        final plan = library.khatmahPlan;
+        if (plan != null) {
+          final nextPage = plan.nextPageToRead;
+          final surahNum = KhatmahPlan.surahNumberForPage(nextPage);
+          final startPage = KhatmahPlan.surahStartPages[surahNum - 1];
+          SurahReaderSheet.show(
+            context,
+            initialTabIndex: 0,
+            initialSurahNumber: surahNum,
+            initialPageIndex: (nextPage - startPage).clamp(0, 100),
+          );
+        } else {
+          final lastPos = library.lastReadingPosition;
+          if (lastPos != null) {
+            SurahReaderSheet.show(
+              context,
+              initialTabIndex: 0,
+              initialSurahNumber: lastPos.surahNumber,
+              initialPageIndex: lastPos.pageIndex,
+              initialSelectedAyah: lastPos.ayahNumber,
+            );
+          } else {
+            KhatmahSheet.show(context);
+          }
+        }
+        break;
+    }
   }
 
   /// Runs a non-blocking update check 3 seconds after HomeScreen mounts
@@ -80,19 +152,10 @@ class _HomeScreenState extends State<HomeScreen>
     });
   }
 
-  Future<void> _requestNotificationPermissionIfNeeded() async {
-    if (Platform.isAndroid) {
-      try {
-        final status = await Permission.notification.status;
-        if (status.isDenied) {
-          await Permission.notification.request();
-        }
-      } catch (_) {}
-    }
-  }
-
   @override
   void dispose() {
+    _audioNotificationSub?.cancel();
+    ReminderService.setOnReminderTapListener(null);
     _tabController.dispose();
     _searchController.dispose();
     super.dispose();
@@ -255,14 +318,14 @@ class _HomeScreenState extends State<HomeScreen>
                             icon: Icons.share_rounded,
                             onTap: () => ShareService.shareApp(context),
                           ),
-                          const SizedBox(width: 5),
-                          // Sadaqah Jariyah / About Dedication button
+                          const SizedBox(width: 6),
+                          // Sadaqah Jariyah / Settings & Reminders button
                           _HeaderActionButton(
-                            tooltip: 'صدقة جارية / عن التطبيق',
+                            tooltip: 'صدقة جارية / الإعدادات',
                             icon: Icons.volunteer_activism_outlined,
                             onTap: () => DedicationSheet.show(context),
                           ),
-                          const SizedBox(width: 5),
+                          const SizedBox(width: 6),
                           // Full Quran Offline Downloads Manager button
                           _HeaderActionButton(
                             tooltip: 'إدارة التحميلات (أوفلاين)',
@@ -270,14 +333,7 @@ class _HomeScreenState extends State<HomeScreen>
                             showBadge: downloads.hasAnyActiveDownload,
                             onTap: () => DownloadsManagerScreen.open(context),
                           ),
-                          const SizedBox(width: 5),
-                          // Local folder / offline button
-                          _HeaderActionButton(
-                            tooltip: 'المجلد المحلي والأوفلاين',
-                            icon: Icons.folder_outlined,
-                            onTap: () => OfflineSettingsSheet.show(context),
-                          ),
-                          const SizedBox(width: 5),
+                          const SizedBox(width: 6),
                           // Quick Day / OLED Dark Mode toggle
                           _HeaderActionButton(
                             tooltip: isDark
@@ -489,8 +545,8 @@ class _HeaderActionButton extends StatelessWidget {
           borderRadius: BorderRadius.circular(13),
           onTap: onTap,
           child: Container(
-            width: 35,
-            height: 35,
+            width: 36,
+            height: 36,
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(11),
               border: Border.all(

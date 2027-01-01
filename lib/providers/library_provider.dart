@@ -5,8 +5,10 @@ import '../models/khatmah_plan.dart';
 import '../models/reading_position.dart';
 import '../models/recent_play.dart';
 import '../models/reciter.dart';
+import '../models/reminder_settings.dart';
 import '../models/surah.dart';
 import '../services/audio_repository.dart';
+import '../services/reminder_service.dart';
 import '../services/storage_service.dart';
 import '../services/tafsir_service.dart';
 
@@ -30,6 +32,7 @@ class LibraryProvider extends ChangeNotifier {
   bool _useUthmanicFont;
   String _preferredTafsirId;
   KhatmahPlan? _khatmahPlan;
+  ReminderSettings _reminderSettings;
 
   LibraryProvider(this._storage, this._repository)
       : _selectedReciter = RecitersConfig.findById(_storage.selectedReciterId),
@@ -42,7 +45,8 @@ class LibraryProvider extends ChangeNotifier {
         _ayahBookmarks = _storage.ayahBookmarks,
         _useUthmanicFont = _storage.useUthmanicFont,
         _preferredTafsirId = _storage.preferredTafsirId,
-        _khatmahPlan = _storage.khatmahPlan {
+        _khatmahPlan = _storage.khatmahPlan,
+        _reminderSettings = _storage.reminderSettings {
     refreshOfflineStatus();
   }
 
@@ -436,5 +440,24 @@ class LibraryProvider extends ChangeNotifier {
     _khatmahPlan = null;
     notifyListeners();
     await _storage.saveKhatmahPlan(null);
+  }
+
+  // --- Gentle Offline Reminders ---
+  ReminderSettings get reminderSettings => _reminderSettings;
+
+  Future<void> setReminderSoundMode(bool useSound) async {
+    if (_reminderSettings.useSound == useSound) return;
+    _reminderSettings = _reminderSettings.copyWithSound(useSound);
+    notifyListeners();
+    await _storage.saveReminderSettings(_reminderSettings);
+    await ReminderService.setSoundMode(useSound);
+  }
+
+  Future<void> updateReminderItem(ReminderItemConfig updated) async {
+    _reminderSettings = _reminderSettings.copyWithItem(updated);
+    notifyListeners();
+    await _storage.saveReminderSettings(_reminderSettings);
+    await ReminderService.setSoundMode(_reminderSettings.useSound);
+    await ReminderService.scheduleReminder(updated);
   }
 }

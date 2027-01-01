@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import '../providers/library_provider.dart';
 import '../services/share_service.dart';
 import '../services/update_service.dart';
+import 'reminders_widget_sheet.dart';
 import 'update_dialog.dart';
 
 /// نافذة هادئة وراقية لبيان الإهداء والصدقة الجارية والدعاء،
@@ -190,6 +193,90 @@ class _DedicationSheetState extends State<DedicationSheet> {
                 ),
               ),
               const SizedBox(height: 14),
+
+              // Prominent Gentle Reminders & Home Screen Widget entry
+              Builder(
+                builder: (context) {
+                  final enabledReminders = context
+                      .watch<LibraryProvider>()
+                      .reminderSettings
+                      .enabledCount;
+                  return Material(
+                    color: colorScheme.primaryContainer.withValues(
+                      alpha: isDark ? 0.35 : 0.55,
+                    ),
+                    borderRadius: BorderRadius.circular(16),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(16),
+                      onTap: () => RemindersWidgetSheet.show(context),
+                      child: Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 12,
+                        ),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(
+                            color: colorScheme.primary.withValues(alpha: 0.35),
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            Container(
+                              width: 38,
+                              height: 38,
+                              decoration: BoxDecoration(
+                                color: colorScheme.primary,
+                                borderRadius: BorderRadius.circular(11),
+                              ),
+                              child: Icon(
+                                Icons.notifications_active_outlined,
+                                color: colorScheme.onPrimary,
+                                size: 20,
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'التذكيرات اللطيفة وويدجت الشاشة',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.textTheme.titleSmall?.copyWith(
+                                      fontWeight: FontWeight.w800,
+                                      color: colorScheme.primary,
+                                    ),
+                                  ),
+                                  Text(
+                                    enabledReminders > 0
+                                        ? '$enabledReminders تذكيرات مفعّلة • ويدجت آية وذكر'
+                                        : 'أذكار • سورة الكهف • الختمة • ويدجت الشاشة',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.textTheme.bodySmall?.copyWith(
+                                      color: colorScheme.onSurface
+                                          .withValues(alpha: 0.7),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Icon(
+                              Icons.chevron_left_rounded,
+                              color: colorScheme.primary,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+
+              const SizedBox(height: 12),
 
               // Version & Direct Update Check Card
               Container(

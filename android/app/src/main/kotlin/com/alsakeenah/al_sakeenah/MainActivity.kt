@@ -1,12 +1,18 @@
 package com.alsakeenah.al_sakeenah
 
+import android.appwidget.AppWidgetManager
 import android.content.ClipData
+import android.content.ComponentName
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.os.StatFs
 import android.provider.Settings
 import androidx.core.content.FileProvider
+import com.alsakeenah.al_sakeenah.reminders.ReminderConstants
+import com.alsakeenah.al_sakeenah.reminders.ReminderScheduler
+import com.alsakeenah.al_sakeenah.widget.AlSakeenahWidgetProvider
 import com.ryanheise.audioservice.AudioServiceActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -16,6 +22,36 @@ class MainActivity : AudioServiceActivity() {
     private val storageChannel = "com.alsakeenah.al_sakeenah/storage"
     private val installerChannel = "com.alsakeenah.al_sakeenah/installer"
     private val shareChannel = "com.alsakeenah.al_sakeenah/share"
+    private val remindersChannelName = "com.alsakeenah.al_sakeenah/reminders"
+
+    private var remindersChannel: MethodChannel? = null
+    private var pendingReminderTarget: String? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        extractReminderTarget(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val target = intent.getStringExtra(ReminderConstants.EXTRA_REMINDER_TARGET)
+        if (!target.isNullOrBlank()) {
+            val ch = remindersChannel
+            if (ch != null) {
+                ch.invokeMethod("onReminderTapped", target)
+            } else {
+                pendingReminderTarget = target
+            }
+        }
+    }
+
+    private fun extractReminderTarget(intent: Intent?) {
+        val target = intent?.getStringExtra(ReminderConstants.EXTRA_REMINDER_TARGET)
+        if (!target.isNullOrBlank()) {
+            pendingReminderTarget = target
+        }
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -167,5 +203,74 @@ class MainActivity : AudioServiceActivity() {
                     else -> result.notImplemented()
                 }
             }
+
+        remindersChannel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            remindersChannelName
+        ).also { channel ->
+            channel.setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "setSoundMode" -> {
+                        val useSound = call.argument<Boolean>("useSound") ?: true
+                        ReminderScheduler.setUseSound(this, useSound)
+                        result.success(true)
+                    }
+
+                    "scheduleReminder" -> {
+                        val id = call.argument<String>("id")
+                        val enabled = call.argument<Boolean>("enabled") ?: false
+                        val hour = call.argument<Int>("hour") ?: 7
+                        val minute = call.argument<Int>("minute") ?: 0
+                        if (id.isNullOrBlank()) {
+                            result.error("INVALID_ARGS", "Reminder id is required", null)
+                            return@setMethodCallHandler
+                        }
+                        ReminderScheduler.saveAndApplyReminder(this, id, enabled, hour, minute)
+                        result.success(true)
+                    }
+
+                    "testNotification" -> {
+                        val useSound = call.argument<Boolean>("useSound") ?: true
+                        ReminderScheduler.setUseSound(this, useSound)
+                        ReminderScheduler.showReminderNotification(
+                            this,
+                            ReminderConstants.ID_MORNING_ADHKAR,
+                            isTest = true
+                        )
+                        result.success(true)
+                    }
+
+                    "consumeInitialTarget" -> {
+                        val target = pendingReminderTarget
+                        pendingReminderTarget = null
+                        result.success(target)
+                    }
+
+                    "requestPinWidget" -> {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            try {
+                                val manager = AppWidgetManager.getInstance(this)
+                                if (manager.isRequestPinAppWidgetSupported) {
+                                    val provider = ComponentName(
+                                        this,
+                                        AlSakeenahWidgetProvider::class.java
+                                    )
+                                    val requested = manager.requestPinAppWidget(provider, null, null)
+                                    result.success(if (requested) "requested" else "unsupported")
+                                } else {
+                                    result.success("unsupported")
+                                }
+                            } catch (e: Exception) {
+                                result.success("unsupported")
+                            }
+                        } else {
+                            result.success("unsupported")
+                        }
+                    }
+
+                    else -> result.notImplemented()
+                }
+            }
+        }
     }
 }
