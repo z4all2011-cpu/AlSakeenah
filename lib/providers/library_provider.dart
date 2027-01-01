@@ -2,12 +2,14 @@ import 'package:flutter/foundation.dart';
 import '../config/reciters_config.dart';
 import '../data/surahs_data.dart';
 import '../models/khatmah_plan.dart';
+import '../models/prayer_settings.dart';
 import '../models/reading_position.dart';
 import '../models/recent_play.dart';
 import '../models/reciter.dart';
 import '../models/reminder_settings.dart';
 import '../models/surah.dart';
 import '../services/audio_repository.dart';
+import '../services/prayer_times_service.dart';
 import '../services/reminder_service.dart';
 import '../services/storage_service.dart';
 import '../services/tafsir_service.dart';
@@ -33,6 +35,7 @@ class LibraryProvider extends ChangeNotifier {
   String _preferredTafsirId;
   KhatmahPlan? _khatmahPlan;
   ReminderSettings _reminderSettings;
+  PrayerSettings _prayerSettings;
 
   LibraryProvider(this._storage, this._repository)
       : _selectedReciter = RecitersConfig.findById(_storage.selectedReciterId),
@@ -46,7 +49,8 @@ class LibraryProvider extends ChangeNotifier {
         _useUthmanicFont = _storage.useUthmanicFont,
         _preferredTafsirId = _storage.preferredTafsirId,
         _khatmahPlan = _storage.khatmahPlan,
-        _reminderSettings = _storage.reminderSettings {
+        _reminderSettings = _storage.reminderSettings,
+        _prayerSettings = _storage.prayerSettings {
     refreshOfflineStatus();
   }
 
@@ -459,5 +463,37 @@ class LibraryProvider extends ChangeNotifier {
     await _storage.saveReminderSettings(_reminderSettings);
     await ReminderService.setSoundMode(_reminderSettings.useSound);
     await ReminderService.scheduleReminder(updated);
+  }
+
+  // --- Offline Prayer Times & Adhan Settings ---
+  PrayerSettings get prayerSettings => _prayerSettings;
+
+  Future<void> updatePrayerSettings(PrayerSettings updated) async {
+    _prayerSettings = updated;
+    notifyListeners();
+    await _storage.savePrayerSettings(_prayerSettings);
+    await syncNativePrayerAlarms();
+  }
+
+  Future<void> syncNativePrayerAlarms() async {
+    final now = DateTime.now();
+    final today = PrayerTimesService.calculateForDate(now, _prayerSettings);
+    final tomorrow = PrayerTimesService.calculateForDate(
+      now.add(const Duration(days: 1)),
+      _prayerSettings,
+    );
+
+    for (final (type, todayTime) in today.obligatoryPrayers) {
+      final enabled = _prayerSettings.isAlertEnabled(type);
+      final targetTime =
+          todayTime.isAfter(now) ? todayTime : tomorrow.timeFor(type);
+      await ReminderService.schedulePrayerAlarm(
+        prayerId: type.id,
+        enabled: enabled,
+        hour: targetTime.hour,
+        minute: targetTime.minute,
+        useSound: _prayerSettings.useSound,
+      );
+    }
   }
 }

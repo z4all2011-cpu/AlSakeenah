@@ -66,6 +66,17 @@ object ReminderScheduler {
         return prefs.getBoolean(ReminderConstants.KEY_USE_SOUND, true)
     }
 
+    fun setPrayerUseSound(context: Context, useSound: Boolean) {
+        val prefs = context.getSharedPreferences(ReminderConstants.PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().putBoolean(ReminderConstants.KEY_PRAYER_USE_SOUND, useSound).apply()
+        ensureChannels(context)
+    }
+
+    fun isPrayerUseSound(context: Context): Boolean {
+        val prefs = context.getSharedPreferences(ReminderConstants.PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getBoolean(ReminderConstants.KEY_PRAYER_USE_SOUND, true)
+    }
+
     fun saveAndApplyReminder(
         context: Context,
         id: String,
@@ -212,7 +223,11 @@ object ReminderScheduler {
     ) {
         ensureChannels(context)
         val spec = ReminderConstants.specs[id] ?: ReminderConstants.specs[ReminderConstants.ID_MORNING_ADHKAR]!!
-        val useSound = isUseSound(context)
+        val useSound = if (!isTest && id.startsWith("prayer_")) {
+            isPrayerUseSound(context)
+        } else {
+            isUseSound(context)
+        }
         val channelId = if (useSound) {
             ReminderConstants.CHANNEL_SOUND_ID
         } else {

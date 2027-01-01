@@ -1,7 +1,7 @@
 name: al_sakeenah
 description: "السكينة - تلاوات قرآنية - تطبيق أندرويد هادئ للاستماع إلى القرآن الكريم"
 publish_to: 'none'
-version: 1.5.0+8
+version: 2.0.0+9
 
 environment:
   sdk: ^3.12.0

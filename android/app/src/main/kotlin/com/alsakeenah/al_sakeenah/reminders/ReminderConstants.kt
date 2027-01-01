@@ -3,6 +3,7 @@ package com.alsakeenah.al_sakeenah.reminders
 object ReminderConstants {
     const val PREFS_NAME = "alsakeenah_native_reminders"
     const val KEY_USE_SOUND = "use_sound"
+    const val KEY_PRAYER_USE_SOUND = "prayer_use_sound"
 
     // Two distinct channels required by Android 8+ because channel sound cannot be mutated post-creation
     const val CHANNEL_SOUND_ID = "al_sakeenah_reminders_sound"
@@ -22,6 +23,12 @@ object ReminderConstants {
     const val ID_SURAH_KAHF = "surah_kahf"
     const val ID_KHATMAH_WIRD = "khatmah_wird"
     const val ID_SALAWAT_DHIKR = "salawat_dhikr"
+
+    const val ID_PRAYER_FAJR = "prayer_fajr"
+    const val ID_PRAYER_DHUHR = "prayer_dhuhr"
+    const val ID_PRAYER_ASR = "prayer_asr"
+    const val ID_PRAYER_MAGHRIB = "prayer_maghrib"
+    const val ID_PRAYER_ISHA = "prayer_isha"
 
     data class ReminderSpec(
         val id: String,
@@ -79,6 +86,51 @@ object ReminderConstants {
             body = "اللَّهُمَّ صَلِّ وَسَلِّمْ عَلَى نَبِيِّنَا مُحَمَّدٍ.",
             target = "adhkar_tasbih",
             defaultHour = 14,
+            defaultMinute = 0
+        ),
+        ID_PRAYER_FAJR to ReminderSpec(
+            id = ID_PRAYER_FAJR,
+            notificationId = 5201,
+            title = "حان الآن موعد صلاة الفجر",
+            body = "الصلاة خير من النوم • اللهم بارك لنا في فجرنا.",
+            target = "prayer_times",
+            defaultHour = 5,
+            defaultMinute = 0
+        ),
+        ID_PRAYER_DHUHR to ReminderSpec(
+            id = ID_PRAYER_DHUHR,
+            notificationId = 5202,
+            title = "حان الآن موعد صلاة الظهر",
+            body = "حيّ على الصلاة، حيّ على الفلاح • تقبّل الله طاعتك.",
+            target = "prayer_times",
+            defaultHour = 12,
+            defaultMinute = 0
+        ),
+        ID_PRAYER_ASR to ReminderSpec(
+            id = ID_PRAYER_ASR,
+            notificationId = 5203,
+            title = "حان الآن موعد صلاة العصر",
+            body = "حافظوا على الصلوات والصلاة الوسطى • تقبّل الله منك.",
+            target = "prayer_times",
+            defaultHour = 15,
+            defaultMinute = 0
+        ),
+        ID_PRAYER_MAGHRIB to ReminderSpec(
+            id = ID_PRAYER_MAGHRIB,
+            notificationId = 5204,
+            title = "حان الآن موعد صلاة المغرب",
+            body = "حيّ على الصلاة • بارك الله لك في مسائك.",
+            target = "prayer_times",
+            defaultHour = 17,
+            defaultMinute = 30
+        ),
+        ID_PRAYER_ISHA to ReminderSpec(
+            id = ID_PRAYER_ISHA,
+            notificationId = 5205,
+            title = "حان الآن موعد صلاة العشاء",
+            body = "اللهم اجعل قرة أعيننا في الصلاة • تقبّل الله منك.",
+            target = "prayer_times",
+            defaultHour = 19,
             defaultMinute = 0
         )
     )

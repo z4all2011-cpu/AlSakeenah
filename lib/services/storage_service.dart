@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../config/reciters_config.dart';
 import '../models/khatmah_plan.dart';
+import '../models/prayer_settings.dart';
 import '../models/reading_position.dart';
 import '../models/recent_play.dart';
 import '../models/reminder_settings.dart';
@@ -34,6 +35,7 @@ class StorageService {
   static const _kPreferredTafsirId = 'preferred_tafsir_id_v1';
   static const _kKhatmahPlan = 'khatmah_plan_v1';
   static const _kReminderSettings = 'reminder_settings_v1';
+  static const _kPrayerSettings = 'prayer_settings_v1';
 
   final SharedPreferences _prefs;
 
@@ -362,4 +364,20 @@ class StorageService {
 
   Future<void> saveReminderSettings(ReminderSettings settings) =>
       _prefs.setString(_kReminderSettings, jsonEncode(settings.toJson()));
+
+  // --- Offline Prayer Times & Adhan Settings ---
+  PrayerSettings get prayerSettings {
+    final raw = _prefs.getString(_kPrayerSettings);
+    if (raw == null || raw.isEmpty) return PrayerSettings.defaults();
+    try {
+      return PrayerSettings.fromJson(
+        jsonDecode(raw) as Map<String, dynamic>,
+      );
+    } catch (_) {
+      return PrayerSettings.defaults();
+    }
+  }
+
+  Future<void> savePrayerSettings(PrayerSettings settings) =>
+      _prefs.setString(_kPrayerSettings, jsonEncode(settings.toJson()));
 }

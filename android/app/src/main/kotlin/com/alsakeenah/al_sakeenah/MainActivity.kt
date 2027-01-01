@@ -3,7 +3,12 @@ package com.alsakeenah.al_sakeenah
 import android.appwidget.AppWidgetManager
 import android.content.ClipData
 import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -15,6 +20,7 @@ import com.alsakeenah.al_sakeenah.reminders.ReminderScheduler
 import com.alsakeenah.al_sakeenah.widget.AlSakeenahWidgetProvider
 import com.ryanheise.audioservice.AudioServiceActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
 
@@ -23,6 +29,7 @@ class MainActivity : AudioServiceActivity() {
     private val installerChannel = "com.alsakeenah.al_sakeenah/installer"
     private val shareChannel = "com.alsakeenah.al_sakeenah/share"
     private val remindersChannelName = "com.alsakeenah.al_sakeenah/reminders"
+    private val compassChannelName = "com.alsakeenah.al_sakeenah/compass"
 
     private var remindersChannel: MethodChannel? = null
     private var pendingReminderTarget: String? = null
@@ -229,6 +236,27 @@ class MainActivity : AudioServiceActivity() {
                         result.success(true)
                     }
 
+                    "schedulePrayerAlarm" -> {
+                        val prayerId = call.argument<String>("prayerId")
+                        val enabled = call.argument<Boolean>("enabled") ?: false
+                        val hour = call.argument<Int>("hour") ?: 5
+                        val minute = call.argument<Int>("minute") ?: 0
+                        val useSound = call.argument<Boolean>("useSound") ?: true
+                        if (prayerId.isNullOrBlank()) {
+                            result.error("INVALID_ARGS", "prayerId is required", null)
+                            return@setMethodCallHandler
+                        }
+                        ReminderScheduler.setPrayerUseSound(this, useSound)
+                        ReminderScheduler.saveAndApplyReminder(
+                            this,
+                            "prayer_$prayerId",
+                            enabled,
+                            hour,
+                            minute
+                        )
+                        result.success(true)
+                    }
+
                     "testNotification" -> {
                         val useSound = call.argument<Boolean>("useSound") ?: true
                         ReminderScheduler.setUseSound(this, useSound)
@@ -272,5 +300,82 @@ class MainActivity : AudioServiceActivity() {
                 }
             }
         }
+
+        EventChannel(flutterEngine.dartExecutor.binaryMessenger, compassChannelName)
+            .setStreamHandler(object : EventChannel.StreamHandler {
+                private var sensorManager: SensorManager? = null
+                private var listener: SensorEventListener? = null
+                private var gravity: FloatArray? = null
+                private var geomagnetic: FloatArray? = null
+
+                override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
+                    val sm = getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+                    if (sm == null || events == null) {
+                        events?.success(-1.0)
+                        return
+                    }
+                    sensorManager = sm
+                    val rotationSensor = sm.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
+                    val accel = sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+                    val magnet = sm.getDefaultSensor(Sensor.TYPE_MAGNETIC_FIELD)
+
+                    if (rotationSensor == null && (accel == null || magnet == null)) {
+                        events.success(-1.0)
+                        return
+                    }
+
+                    val sensorListener = object : SensorEventListener {
+                        private val rotationMatrix = FloatArray(9)
+                        private val orientation = FloatArray(3)
+
+                        override fun onSensorChanged(event: SensorEvent) {
+                            when (event.sensor.type) {
+                                Sensor.TYPE_ROTATION_VECTOR -> {
+                                    SensorManager.getRotationMatrixFromVector(rotationMatrix, event.values)
+                                    SensorManager.getOrientation(rotationMatrix, orientation)
+                                    val azimuth = ((Math.toDegrees(orientation[0].toDouble()) + 360.0) % 360.0)
+                                    events.success(azimuth)
+                                }
+                                Sensor.TYPE_ACCELEROMETER -> {
+                                    gravity = event.values.clone()
+                                    emitFromAccelMagnet()
+                                }
+                                Sensor.TYPE_MAGNETIC_FIELD -> {
+                                    geomagnetic = event.values.clone()
+                                    emitFromAccelMagnet()
+                                }
+                            }
+                        }
+
+                        private fun emitFromAccelMagnet() {
+                            val g = gravity ?: return
+                            val m = geomagnetic ?: return
+                            if (SensorManager.getRotationMatrix(rotationMatrix, null, g, m)) {
+                                SensorManager.getOrientation(rotationMatrix, orientation)
+                                val azimuth = ((Math.toDegrees(orientation[0].toDouble()) + 360.0) % 360.0)
+                                events.success(azimuth)
+                            }
+                        }
+
+                        override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+                    }
+
+                    listener = sensorListener
+                    if (rotationSensor != null) {
+                        sm.registerListener(sensorListener, rotationSensor, SensorManager.SENSOR_DELAY_UI)
+                    } else {
+                        sm.registerListener(sensorListener, accel, SensorManager.SENSOR_DELAY_UI)
+                        sm.registerListener(sensorListener, magnet, SensorManager.SENSOR_DELAY_UI)
+                    }
+                }
+
+                override fun onCancel(arguments: Any?) {
+                    listener?.let { sensorManager?.unregisterListener(it) }
+                    listener = null
+                    sensorManager = null
+                    gravity = null
+                    geomagnetic = null
+                }
+            })
     }
 }

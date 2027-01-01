@@ -2,32 +2,33 @@ import 'dart:async';
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import '../config/reciters_config.dart';
 import '../data/adhkar_data.dart';
 import '../data/surahs_data.dart';
 import '../models/khatmah_plan.dart';
-import '../models/recent_play.dart';
-import '../models/surah.dart';
+import '../models/prayer_settings.dart';
 import '../providers/audio_provider.dart';
-import '../providers/download_provider.dart';
 import '../providers/library_provider.dart';
 import '../providers/theme_provider.dart';
+import '../services/prayer_times_service.dart';
 import '../services/reminder_service.dart';
-import '../services/share_service.dart';
 import '../services/update_service.dart';
-import '../utils/time_formatter.dart';
+import '../widgets/app_drawer.dart';
 import '../widgets/dedication_sheet.dart';
 import '../widgets/khatmah_sheet.dart';
 import '../widgets/mini_player.dart';
-import '../widgets/reciter_selector.dart';
-import '../widgets/surah_card.dart';
-import '../widgets/surah_reader_sheet.dart';
 import '../widgets/update_dialog.dart';
 import 'adhkar_screen.dart';
-import 'downloads_manager_screen.dart';
 import 'full_player_screen.dart';
+import 'mushaf_screen.dart';
+import 'prayer_times_screen.dart';
+import 'qibla_screen.dart';
+import 'recitations_screen.dart';
 
-/// الشاشة الرئيسية لتطبيق "السكينة - تلاوات قرآنية".
+/// الشاشة الرئيسية الموحّدة لتطبيق «السكينة» (v2.0.0):
+/// - شريط علوي نظيف: زر القائمة الجانبية اليمين ☰ + الشعار والعنوان الكامل، وفي اليسار القبلة والبحث والوضع الليلي.
+/// - بطاقة مواقيت الصلاة الزمردية بالعد التنازلي الحي وشريط الصلوات الخمس.
+/// - بطاقات داعمة: متابعة القراءة والختمة، أذكار الصباح/المساء والمسبحة، وفهرس التلاوات.
+/// - شريط التشغيل السفلي العائم مع زر «قائمة السور».
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
 
@@ -35,25 +36,26 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen>
-    with SingleTickerProviderStateMixin {
-  late final TabController _tabController;
-  final TextEditingController _searchController = TextEditingController();
+class _HomeScreenState extends State<HomeScreen> {
+  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   final UpdateService _updateService = UpdateService();
   StreamSubscription<bool>? _audioNotificationSub;
+  Timer? _clockTimer;
+  DateTime _now = DateTime.now();
   String? _lastShownError;
   static bool _didSilentUpdateCheck = false;
 
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 3, vsync: this);
+    _clockTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() => _now = DateTime.now());
+    });
     _bindNotificationInteractions();
     _scheduleSilentUpdateCheck();
   }
 
   void _bindNotificationInteractions() {
-    // Tapping the ongoing media playback notification opens FullPlayerScreen directly
     _audioNotificationSub = AudioService.notificationClicked.listen((clicked) {
       if (!clicked || !mounted) return;
       final audio = context.read<AudioProvider>();
@@ -62,7 +64,6 @@ class _HomeScreenState extends State<HomeScreen>
       }
     });
 
-    // Tapping a scheduled gentle reminder opens its exact screen directly
     ReminderService.setOnReminderTapListener(_handleReminderTarget);
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       final initialTarget = await ReminderService.consumeInitialTarget();
@@ -85,46 +86,18 @@ class _HomeScreenState extends State<HomeScreen>
         AdhkarScreen.open(context, initialCategory: AdhkarCategory.tasbih);
         break;
       case 'surah_kahf':
-        SurahReaderSheet.show(
-          context,
-          initialTabIndex: 0,
-          initialSurahNumber: 18,
-        );
+        MushafScreen.open(context, initialSurahNumber: 18);
+        break;
+      case 'prayer_times':
+        PrayerTimesScreen.open(context);
         break;
       case 'khatmah':
-        final library = context.read<LibraryProvider>();
-        final plan = library.khatmahPlan;
-        if (plan != null) {
-          final nextPage = plan.nextPageToRead;
-          final surahNum = KhatmahPlan.surahNumberForPage(nextPage);
-          final startPage = KhatmahPlan.surahStartPages[surahNum - 1];
-          SurahReaderSheet.show(
-            context,
-            initialTabIndex: 0,
-            initialSurahNumber: surahNum,
-            initialPageIndex: (nextPage - startPage).clamp(0, 100),
-          );
-        } else {
-          final lastPos = library.lastReadingPosition;
-          if (lastPos != null) {
-            SurahReaderSheet.show(
-              context,
-              initialTabIndex: 0,
-              initialSurahNumber: lastPos.surahNumber,
-              initialPageIndex: lastPos.pageIndex,
-              initialSelectedAyah: lastPos.ayahNumber,
-            );
-          } else {
-            KhatmahSheet.show(context);
-          }
-        }
+        _openContinueReading(context, context.read<LibraryProvider>());
         break;
     }
   }
 
-  /// Runs a non-blocking update check 3 seconds after HomeScreen mounts
-  /// so cold-start rendering is never delayed. Automatically opens UpdateDialog
-  /// if a newer release exists and has not been dismissed by the user.
+  /// Non-blocking startup update check after 3 seconds respecting dismissed version.
   void _scheduleSilentUpdateCheck() {
     if (_didSilentUpdateCheck) return;
     _didSilentUpdateCheck = true;
@@ -152,85 +125,36 @@ class _HomeScreenState extends State<HomeScreen>
     });
   }
 
-  @override
-  void dispose() {
-    _audioNotificationSub?.cancel();
-    ReminderService.setOnReminderTapListener(null);
-    _tabController.dispose();
-    _searchController.dispose();
-    super.dispose();
+  void _openContinueReading(BuildContext context, LibraryProvider library) {
+    final plan = library.khatmahPlan;
+    final lastPos = library.lastReadingPosition;
+    if (lastPos != null) {
+      MushafScreen.open(
+        context,
+        initialSurahNumber: lastPos.surahNumber,
+        initialPageIndex: lastPos.pageIndex,
+        initialSelectedAyah: lastPos.ayahNumber,
+      );
+    } else if (plan != null) {
+      final nextPage = plan.nextPageToRead;
+      final surahNum = KhatmahPlan.surahNumberForPage(nextPage);
+      final startPage = KhatmahPlan.surahStartPages[surahNum - 1];
+      MushafScreen.open(
+        context,
+        initialSurahNumber: surahNum,
+        initialPageIndex: (nextPage - startPage).clamp(0, 100),
+      );
+    } else {
+      MushafScreen.open(context, initialSurahNumber: 1);
+    }
   }
 
-  Future<void> _handleDownloadOrManage(
-    BuildContext context,
-    LibraryProvider library,
-    Surah surah,
-  ) async {
-    if (library.isDownloading(surah.number)) {
-      library.cancelDownload(surah);
-      return;
-    }
-
-    if (library.isOfflineAvailable(surah.number)) {
-      final confirm = await showDialog<bool>(
-        context: context,
-        builder: (dialogCtx) => AlertDialog(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(20),
-          ),
-          title: Text(surah.fullName),
-          content: const Text(
-            'هذه السورة متوفرة للتشغيل بدون إنترنت. هل ترغب بحذف النسخة المحمّلة داخل التطبيق؟',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogCtx, false),
-              child: const Text('إلغاء'),
-            ),
-            TextButton(
-              onPressed: () => Navigator.pop(dialogCtx, true),
-              child: const Text(
-                'حذف التحميل',
-                style: TextStyle(color: Color(0xFFD9534F)),
-              ),
-            ),
-          ],
-        ),
-      );
-      if (confirm == true && context.mounted) {
-        final deleted = await library.deleteDownload(surah);
-        if (context.mounted) {
-          context
-              .read<DownloadProvider>()
-              .refreshReciterStats(library.selectedReciter);
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                deleted
-                    ? 'تم حذف النسخة المحمّلة لـ ${surah.fullName}'
-                    : 'السورة متوفرة من مجلدك المحلي ولم تُحذف',
-              ),
-            ),
-          );
-        }
-      }
-      return;
-    }
-
-    final error = await library.downloadSurah(surah);
-    if (context.mounted) {
-      context
-          .read<DownloadProvider>()
-          .refreshReciterStats(library.selectedReciter);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            error ??
-                'تم تحميل ${surah.fullName} بصوت ${library.selectedReciter.shortName}',
-          ),
-        ),
-      );
-    }
+  @override
+  void dispose() {
+    _clockTimer?.cancel();
+    _audioNotificationSub?.cancel();
+    ReminderService.setOnReminderTapListener(null);
+    super.dispose();
   }
 
   @override
@@ -239,10 +163,8 @@ class _HomeScreenState extends State<HomeScreen>
     final colorScheme = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
 
-    return Consumer4<ThemeProvider, LibraryProvider, AudioProvider,
-        DownloadProvider>(
-      builder: (context, themeProvider, library, audio, downloads, _) {
-        // Show any playback error once via SnackBar
+    return Consumer3<ThemeProvider, LibraryProvider, AudioProvider>(
+      builder: (context, themeProvider, library, audio, _) {
         if (audio.errorMessage != null &&
             audio.errorMessage != _lastShownError) {
           _lastShownError = audio.errorMessage;
@@ -256,46 +178,68 @@ class _HomeScreenState extends State<HomeScreen>
           });
         }
 
-        final isKeyboardVisible = MediaQuery.of(context).viewInsets.bottom > 0;
-        final showMiniPlayer = audio.hasActiveSurah && !isKeyboardVisible;
-        final bottomListPadding = showMiniPlayer ? 108.0 : 20.0;
+        final prayerSettings = library.prayerSettings;
+        final todayPrayers =
+            PrayerTimesService.calculateForDate(_now, prayerSettings);
+        final nextPrayer = PrayerTimesService.resolveNextPrayer(
+          prayerSettings,
+          now: _now,
+        );
+
+        // Dynamic Morning (Fajr -> Asr) vs Evening (Asr -> Fajr) Adhkar selection
+        final isMorningWindow = _now.isAfter(todayPrayers.fajr) &&
+            _now.isBefore(todayPrayers.asr);
+        final activeAdhkarCategory =
+            isMorningWindow ? AdhkarCategory.morning : AdhkarCategory.evening;
 
         return Scaffold(
+          key: _scaffoldKey,
+          drawer: const AppDrawer(),
           body: SafeArea(
             bottom: false,
             child: Stack(
               children: [
                 Column(
                   children: [
-                    // Header Bar
+                    // Clean Header Bar: Right (☰ + Logo + Full Title) | Left (Qibla, Search, Theme)
                     Padding(
-                      padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
+                      padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
                       child: Row(
                         children: [
+                          _TopIconBtn(
+                            key: const Key('home_drawer_button'),
+                            tooltip: 'القائمة الرئيسية',
+                            icon: Icons.menu_rounded,
+                            onTap: () =>
+                                _scaffoldKey.currentState?.openDrawer(),
+                          ),
+                          const SizedBox(width: 8),
                           Container(
-                            width: 40,
-                            height: 40,
+                            width: 36,
+                            height: 36,
                             decoration: BoxDecoration(
                               color: colorScheme.primaryContainer,
-                              borderRadius: BorderRadius.circular(13),
+                              borderRadius: BorderRadius.circular(11),
                             ),
                             child: Icon(
                               Icons.auto_stories_rounded,
                               color: colorScheme.primary,
-                              size: 22,
+                              size: 20,
                             ),
                           ),
-                          const SizedBox(width: 10),
+                          const SizedBox(width: 8),
                           Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
                               children: [
                                 Text(
                                   'السكينة',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: theme.textTheme.titleLarge?.copyWith(
+                                  style: theme.textTheme.titleMedium?.copyWith(
                                     fontWeight: FontWeight.w800,
+                                    fontSize: 18,
                                     height: 1.15,
                                   ),
                                 ),
@@ -304,38 +248,31 @@ class _HomeScreenState extends State<HomeScreen>
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: theme.textTheme.bodySmall?.copyWith(
+                                    fontSize: 11.5,
                                     color: colorScheme.onSurface
-                                        .withValues(alpha: 0.62),
+                                        .withValues(alpha: 0.65),
                                   ),
                                 ),
                               ],
                             ),
                           ),
                           const SizedBox(width: 6),
-                          // Share App button
-                          _HeaderActionButton(
-                            tooltip: 'مشاركة التطبيق',
-                            icon: Icons.share_rounded,
-                            onTap: () => ShareService.shareApp(context),
+                          _TopIconBtn(
+                            tooltip: 'اتجاه القبلة',
+                            icon: Icons.explore_outlined,
+                            onTap: () => QiblaScreen.open(context),
                           ),
                           const SizedBox(width: 6),
-                          // Sadaqah Jariyah / Settings & Reminders button
-                          _HeaderActionButton(
-                            tooltip: 'صدقة جارية / الإعدادات',
-                            icon: Icons.volunteer_activism_outlined,
-                            onTap: () => DedicationSheet.show(context),
+                          _TopIconBtn(
+                            tooltip: 'البحث عن سورة',
+                            icon: Icons.search_rounded,
+                            onTap: () => RecitationsScreen.showQuickSheet(
+                              context,
+                              autoFocusSearch: true,
+                            ),
                           ),
                           const SizedBox(width: 6),
-                          // Full Quran Offline Downloads Manager button
-                          _HeaderActionButton(
-                            tooltip: 'إدارة التحميلات (أوفلاين)',
-                            icon: Icons.download_for_offline_outlined,
-                            showBadge: downloads.hasAnyActiveDownload,
-                            onTap: () => DownloadsManagerScreen.open(context),
-                          ),
-                          const SizedBox(width: 6),
-                          // Quick Day / OLED Dark Mode toggle
-                          _HeaderActionButton(
+                          _TopIconBtn(
                             tooltip: isDark
                                 ? 'الوضع النهاري الهادئ'
                                 : 'الوضع الليلي (OLED)',
@@ -348,152 +285,103 @@ class _HomeScreenState extends State<HomeScreen>
                       ),
                     ),
 
-                    // Reciter Selector Strip
-                    ReciterSelector(
-                      selectedReciter: library.selectedReciter,
-                      completedReciterIds: downloads.completedReciterIds,
-                      onReciterSelected: (reciter) {
-                        library.selectReciter(reciter);
-                      },
-                    ),
-
-                    const SizedBox(height: 12),
-
-                    // Search Bar
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      child: TextField(
-                        controller: _searchController,
-                        onChanged: library.setSearchQuery,
-                        textInputAction: TextInputAction.search,
-                        decoration: InputDecoration(
-                          hintText: 'ابحث باسم السورة أو رقمها...',
-                          prefixIcon: Icon(
-                            Icons.search_rounded,
-                            color: colorScheme.primary,
-                          ),
-                          suffixIcon: library.searchQuery.isNotEmpty
-                              ? IconButton(
-                                  tooltip: 'مسح البحث',
-                                  onPressed: () {
-                                    _searchController.clear();
-                                    library.setSearchQuery('');
-                                  },
-                                  icon: const Icon(Icons.close_rounded),
-                                )
-                              : null,
-                        ),
-                      ),
-                    ),
-
-                    const SizedBox(height: 10),
-
-                    // Quick "Continue Reading", Bookmarks, Adhkar & Khatmah Strip
-                    if (!isKeyboardVisible) ...[
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                        child: _ReadingResumeBar(library: library),
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-                        child: _AdhkarAndKhatmahRow(library: library),
-                      ),
-                    ],
-
-                    // Segmented Tabs: All Surahs / Favorites / Recently Played
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      child: Container(
-                        height: 44,
-                        padding: const EdgeInsets.all(4),
-                        decoration: BoxDecoration(
-                          color: colorScheme.surfaceContainerHighest,
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(color: colorScheme.outlineVariant),
-                        ),
-                        child: TabBar(
-                          controller: _tabController,
-                          dividerColor: Colors.transparent,
-                          indicatorSize: TabBarIndicatorSize.tab,
-                          labelPadding:
-                              const EdgeInsets.symmetric(horizontal: 4),
-                          indicator: BoxDecoration(
-                            color: colorScheme.primary,
-                            borderRadius: BorderRadius.circular(11),
-                          ),
-                          labelColor: colorScheme.onPrimary,
-                          unselectedLabelColor:
-                              colorScheme.onSurface.withValues(alpha: 0.7),
-                          labelStyle: theme.textTheme.labelMedium?.copyWith(
-                            fontWeight: FontWeight.w700,
-                          ),
-                          unselectedLabelStyle:
-                              theme.textTheme.labelMedium?.copyWith(
-                            fontWeight: FontWeight.w600,
-                          ),
-                          tabs: const [
-                            Tab(
-                              child: Text(
-                                'جميع السور',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                            Tab(
-                              child: Text(
-                                'المفضلة',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                            Tab(
-                              child: Text(
-                                'آخر ما استمعت إليه',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-
-                    const SizedBox(height: 10),
-
-                    // Tab Views
+                    // Scrollable Main Dashboard
                     Expanded(
-                      child: TabBarView(
-                        controller: _tabController,
+                      child: ListView(
+                        padding: const EdgeInsets.fromLTRB(14, 4, 14, 112),
                         children: [
-                          _AllSurahsTab(
-                            surahs: library.filteredSurahs,
+                          // 1. Hero Prayer Times Card (Emerald + Gold + Live Countdown + 5-Prayer Strip)
+                          _HeroPrayerCard(
+                            cityName: prayerSettings.city.arabicName,
+                            todayPrayers: todayPrayers,
+                            nextPrayer: nextPrayer,
+                            onTapCard: () => PrayerTimesScreen.open(context),
+                          ),
+
+                          const SizedBox(height: 14),
+
+                          // 2. Continue Reading & Daily Khatmah Card
+                          _ContinueReadingKhatmahCard(
                             library: library,
-                            audio: audio,
-                            bottomPadding: bottomListPadding,
-                            onDownloadOrManage: (surah) =>
-                                _handleDownloadOrManage(
+                            onContinueReading: () =>
+                                _openContinueReading(context, library),
+                            onOpenKhatmahSettings: () =>
+                                KhatmahSheet.show(context),
+                          ),
+
+                          const SizedBox(height: 12),
+
+                          // 3. Dynamic Morning/Evening Adhkar & Tasbih Card
+                          _AdhkarDashboardCard(
+                            category: activeAdhkarCategory,
+                            library: library,
+                            onOpenAdhkar: () => AdhkarScreen.open(
                               context,
-                              library,
-                              surah,
+                              initialCategory: activeAdhkarCategory,
                             ),
                           ),
-                          _FavoritesTab(
-                            surahs: library.favoriteSurahs,
-                            library: library,
-                            audio: audio,
-                            bottomPadding: bottomListPadding,
-                            onDownloadOrManage: (surah) =>
-                                _handleDownloadOrManage(
-                              context,
-                              library,
-                              surah,
-                            ),
+
+                          const SizedBox(height: 12),
+
+                          // 4. Quick Access Strip: Mushaf + Recitations
+                          Row(
+                            children: [
+                              Expanded(
+                                child: _QuickFeatureTile(
+                                  icon: Icons.menu_book_rounded,
+                                  title: 'المصحف الشريف',
+                                  subtitle: 'قراءة وحفظ وتفسير',
+                                  onTap: () => MushafScreen.open(context),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: _QuickFeatureTile(
+                                  icon: Icons.headphones_rounded,
+                                  title: 'التلاوات والقراء',
+                                  subtitle: '114 سورة • 10 قراء',
+                                  onTap: () => RecitationsScreen.open(context),
+                                ),
+                              ),
+                            ],
                           ),
-                          _RecentPlaysTab(
-                            recents: library.filteredRecentPlays,
-                            library: library,
-                            audio: audio,
-                            bottomPadding: bottomListPadding,
+
+                          const SizedBox(height: 14),
+
+                          // Subtle Sadaqah Jariyah Footer
+                          Material(
+                            color: colorScheme.primaryContainer.withValues(
+                              alpha: isDark ? 0.25 : 0.45,
+                            ),
+                            borderRadius: BorderRadius.circular(16),
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(16),
+                              onTap: () => DedicationSheet.show(context),
+                              child: Container(
+                                width: double.infinity,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 12,
+                                ),
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(16),
+                                  border: Border.all(
+                                    color: colorScheme.secondary
+                                        .withValues(alpha: 0.28),
+                                  ),
+                                ),
+                                child: Text(
+                                  DedicationSheet.fullDedicationText,
+                                  textAlign: TextAlign.center,
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    height: 1.55,
+                                    fontWeight: FontWeight.w600,
+                                    color: colorScheme.onSurface
+                                        .withValues(alpha: 0.84),
+                                  ),
+                                ),
+                              ),
+                            ),
                           ),
                         ],
                       ),
@@ -501,16 +389,18 @@ class _HomeScreenState extends State<HomeScreen>
                   ],
                 ),
 
-                // Floating Mini Player at the bottom (auto-hides while typing in search)
-                if (showMiniPlayer)
-                  Positioned(
-                    left: 0,
-                    right: 0,
-                    bottom: 0,
-                    child: MiniPlayer(
-                      onOpenFullPlayer: () => FullPlayerScreen.open(context),
-                    ),
+                // Floating Bottom Mini Player with "قائمة السور" pill button
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  child: MiniPlayer(
+                    showWhenIdle: true,
+                    onOpenFullPlayer: () => FullPlayerScreen.open(context),
+                    onOpenSurahsList: () =>
+                        RecitationsScreen.showQuickSheet(context),
                   ),
+                ),
               ],
             ),
           ),
@@ -520,66 +410,216 @@ class _HomeScreenState extends State<HomeScreen>
   }
 }
 
-class _HeaderActionButton extends StatelessWidget {
-  final String tooltip;
-  final IconData icon;
-  final VoidCallback onTap;
-  final bool showBadge;
+class _HeroPrayerCard extends StatelessWidget {
+  final String cityName;
+  final DailyPrayerTimes todayPrayers;
+  final NextPrayerSnapshot nextPrayer;
+  final VoidCallback onTapCard;
 
-  const _HeaderActionButton({
-    required this.tooltip,
-    required this.icon,
-    required this.onTap,
-    this.showBadge = false,
+  const _HeroPrayerCard({
+    required this.cityName,
+    required this.todayPrayers,
+    required this.nextPrayer,
+    required this.onTapCard,
   });
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return Tooltip(
-      message: tooltip,
-      child: Material(
-        color: colorScheme.surface,
-        borderRadius: BorderRadius.circular(13),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(13),
-          onTap: onTap,
-          child: Container(
-            width: 36,
-            height: 36,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(11),
-              border: Border.all(
-                color: showBadge
-                    ? colorScheme.primary
-                    : colorScheme.outlineVariant,
-              ),
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    return Material(
+      color: Colors.transparent,
+      borderRadius: BorderRadius.circular(24),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTapCard,
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(16, 15, 16, 14),
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topRight,
+              end: Alignment.bottomLeft,
+              colors: isDark
+                  ? const [
+                      Color(0xFF0C2E1E),
+                      Color(0xFF092216),
+                      Color(0xFF06150E),
+                    ]
+                  : const [
+                      Color(0xFF115E3A),
+                      Color(0xFF0F5132),
+                      Color(0xFF0A3923),
+                    ],
             ),
-            child: Stack(
-              alignment: Alignment.center,
-              children: [
-                Icon(
-                  icon,
-                  size: 19,
-                  color: showBadge
-                      ? colorScheme.primary
-                      : colorScheme.onSurface.withValues(alpha: 0.85),
+            borderRadius: BorderRadius.circular(24),
+            border: Border.all(
+              color: const Color(0xFFD9B66B).withValues(alpha: 0.48),
+              width: 1.2,
+            ),
+            boxShadow: isDark
+                ? null
+                : [
+                    BoxShadow(
+                      color: const Color(0xFF0F5132).withValues(alpha: 0.22),
+                      blurRadius: 18,
+                      offset: const Offset(0, 8),
+                    ),
+                  ],
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Top Row: City + Details indicator
+              Row(
+                children: [
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.13),
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.location_on_outlined,
+                          color: Color(0xFFD9B66B),
+                          size: 14,
+                        ),
+                        const SizedBox(width: 4),
+                        Text(
+                          cityName,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w700,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const Spacer(),
+                  const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        'مواقيت الصلاة',
+                        style: TextStyle(
+                          color: Color(0xFFD2E5DA),
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      SizedBox(width: 2),
+                      Icon(
+                        Icons.chevron_left_rounded,
+                        color: Color(0xFFD9B66B),
+                        size: 18,
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+
+              const SizedBox(height: 12),
+
+              // Next Prayer Name & Live Countdown
+              Text(
+                nextPrayer.nextPrayer.fullArabicTitle,
+                style: const TextStyle(
+                  color: Color(0xFFF3DCA0),
+                  fontWeight: FontWeight.w800,
+                  fontSize: 17,
                 ),
-                if (showBadge)
-                  Positioned(
-                    top: 7,
-                    right: 7,
-                    child: Container(
-                      width: 8,
-                      height: 8,
-                      decoration: BoxDecoration(
-                        color: colorScheme.primary,
-                        shape: BoxShape.circle,
+              ),
+              const SizedBox(height: 3),
+              Row(
+                children: [
+                  Expanded(
+                    child: FittedBox(
+                      alignment: AlignmentDirectional.centerStart,
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        'متبقي ${nextPrayer.formattedCountdown}  •  ${PrayerTimesService.formatTimeArabic(nextPrayer.nextTime)}',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w800,
+                          fontSize: 19,
+                        ),
                       ),
                     ),
                   ),
-              ],
-            ),
+                ],
+              ),
+
+              const SizedBox(height: 14),
+
+              // 5-Prayer Horizontal Strip
+              Row(
+                children: todayPrayers.obligatoryPrayers.map((entry) {
+                  final (type, time) = entry;
+                  final isHighlighted = type == nextPrayer.nextPrayer;
+                  return Expanded(
+                    child: Container(
+                      margin: const EdgeInsets.symmetric(horizontal: 2.5),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 3,
+                        vertical: 7,
+                      ),
+                      decoration: BoxDecoration(
+                        color: isHighlighted
+                            ? const Color(0xFFD9B66B).withValues(alpha: 0.22)
+                            : Colors.white.withValues(alpha: 0.08),
+                        borderRadius: BorderRadius.circular(13),
+                        border: Border.all(
+                          color: isHighlighted
+                              ? const Color(0xFFD9B66B)
+                              : Colors.white.withValues(alpha: 0.12),
+                          width: isHighlighted ? 1.3 : 0.8,
+                        ),
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              type.arabicName,
+                              maxLines: 1,
+                              style: TextStyle(
+                                color: isHighlighted
+                                    ? const Color(0xFFF3DCA0)
+                                    : const Color(0xFFD2E5DA),
+                                fontWeight: isHighlighted
+                                    ? FontWeight.w800
+                                    : FontWeight.w600,
+                                fontSize: 11.5,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 3),
+                          FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              PrayerTimesService.formatTimeArabic(time),
+                              maxLines: 1,
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontWeight: isHighlighted
+                                    ? FontWeight.w800
+                                    : FontWeight.w700,
+                                fontSize: 10.5,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                }).toList(),
+              ),
+            ],
           ),
         ),
       ),
@@ -587,694 +627,367 @@ class _HeaderActionButton extends StatelessWidget {
   }
 }
 
-class _AllSurahsTab extends StatelessWidget {
-  final List<Surah> surahs;
+class _ContinueReadingKhatmahCard extends StatelessWidget {
   final LibraryProvider library;
-  final AudioProvider audio;
-  final double bottomPadding;
-  final ValueChanged<Surah> onDownloadOrManage;
+  final VoidCallback onContinueReading;
+  final VoidCallback onOpenKhatmahSettings;
 
-  const _AllSurahsTab({
-    required this.surahs,
+  const _ContinueReadingKhatmahCard({
     required this.library,
-    required this.audio,
-    required this.bottomPadding,
-    required this.onDownloadOrManage,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    if (surahs.isEmpty) {
-      return const _EmptyStateView(
-        icon: Icons.search_off_rounded,
-        title: 'لا توجد سورة مطابقة للبحث',
-        subtitle: 'جرّب البحث باسم السورة مثل "الكهف" أو رقمها مثل "18"',
-      );
-    }
-
-    return ListView.builder(
-      padding: EdgeInsets.fromLTRB(16, 4, 16, bottomPadding),
-      itemCount: surahs.length + 1,
-      itemBuilder: (context, index) {
-        if (index == surahs.length) {
-          return const _SubtleDedicationFooter();
-        }
-        final surah = surahs[index];
-        final isCurrent = audio.currentSurah?.number == surah.number &&
-            audio.currentReciter?.id == library.selectedReciter.id;
-
-        return SurahCard(
-          surah: surah,
-          isCurrentSurah: isCurrent,
-          isPlaying: isCurrent && audio.isPlaying,
-          isFavorite: library.isFavorite(surah.number),
-          isOfflineAvailable: library.isOfflineAvailable(surah.number),
-          downloadProgress: library.getDownloadProgress(surah.number),
-          onTap: () {
-            if (isCurrent) {
-              audio.togglePlayPause();
-            } else {
-              audio.playSurah(surah, reciter: library.selectedReciter);
-            }
-          },
-          onToggleFavorite: () => library.toggleFavorite(surah.number),
-          onDownloadOrManage: () => onDownloadOrManage(surah),
-        );
-      },
-    );
-  }
-}
-
-class _FavoritesTab extends StatelessWidget {
-  final List<Surah> surahs;
-  final LibraryProvider library;
-  final AudioProvider audio;
-  final double bottomPadding;
-  final ValueChanged<Surah> onDownloadOrManage;
-
-  const _FavoritesTab({
-    required this.surahs,
-    required this.library,
-    required this.audio,
-    required this.bottomPadding,
-    required this.onDownloadOrManage,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    if (surahs.isEmpty) {
-      return const _EmptyStateView(
-        icon: Icons.favorite_border_rounded,
-        title: 'قائمة المفضلة فارغة',
-        subtitle: 'اضغط على أيقونة القلب بجانب أي سورة لحفظها والوصول إليها سريعاً',
-      );
-    }
-
-    return ListView.builder(
-      padding: EdgeInsets.fromLTRB(16, 4, 16, bottomPadding),
-      itemCount: surahs.length + 1,
-      itemBuilder: (context, index) {
-        if (index == surahs.length) {
-          return const _SubtleDedicationFooter();
-        }
-        final surah = surahs[index];
-        final isCurrent = audio.currentSurah?.number == surah.number &&
-            audio.currentReciter?.id == library.selectedReciter.id;
-
-        return SurahCard(
-          surah: surah,
-          isCurrentSurah: isCurrent,
-          isPlaying: isCurrent && audio.isPlaying,
-          isFavorite: true,
-          isOfflineAvailable: library.isOfflineAvailable(surah.number),
-          downloadProgress: library.getDownloadProgress(surah.number),
-          onTap: () {
-            if (isCurrent) {
-              audio.togglePlayPause();
-            } else {
-              audio.playSurah(surah, reciter: library.selectedReciter);
-            }
-          },
-          onToggleFavorite: () => library.toggleFavorite(surah.number),
-          onDownloadOrManage: () => onDownloadOrManage(surah),
-        );
-      },
-    );
-  }
-}
-
-class _RecentPlaysTab extends StatelessWidget {
-  final List<RecentPlay> recents;
-  final LibraryProvider library;
-  final AudioProvider audio;
-  final double bottomPadding;
-
-  const _RecentPlaysTab({
-    required this.recents,
-    required this.library,
-    required this.audio,
-    required this.bottomPadding,
+    required this.onContinueReading,
+    required this.onOpenKhatmahSettings,
   });
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-
-    if (recents.isEmpty) {
-      return const _EmptyStateView(
-        icon: Icons.history_rounded,
-        title: 'لم تستمع إلى أي سورة بعد',
-        subtitle: 'سيظهر هنا سجل تلاواتك الأخيرة لتتمكن من إكمال الاستماع من حيث توقفت',
-      );
-    }
-
-    return ListView.builder(
-      padding: EdgeInsets.fromLTRB(16, 4, 16, bottomPadding),
-      itemCount: recents.length + 1,
-      itemBuilder: (context, index) {
-        if (index == 0) {
-          return Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  'متابعة من حيث توقفت',
-                  style: theme.textTheme.labelLarge?.copyWith(
-                    color: colorScheme.onSurface.withValues(alpha: 0.72),
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                TextButton.icon(
-                  onPressed: library.clearRecentPlays,
-                  icon: const Icon(Icons.delete_sweep_outlined, size: 18),
-                  label: const Text('مسح السجل'),
-                ),
-              ],
-            ),
-          );
-        }
-
-        final item = recents[index - 1];
-        final surah = SurahsData.findByNumber(item.surahNumber);
-        final reciter = RecitersConfig.findById(item.reciterId);
-        final isCurrent = audio.currentSurah?.number == surah.number &&
-            audio.currentReciter?.id == reciter.id;
-
-        return Container(
-          margin: const EdgeInsets.only(bottom: 10),
-          decoration: BoxDecoration(
-            color: colorScheme.surface,
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(
-              color: isCurrent
-                  ? colorScheme.primary.withValues(alpha: 0.65)
-                  : colorScheme.outlineVariant,
-            ),
-          ),
-          child: Material(
-            color: Colors.transparent,
-            child: InkWell(
-              borderRadius: BorderRadius.circular(18),
-              onTap: () {
-                library.selectReciter(reciter);
-                audio.playSurah(
-                  surah,
-                  reciter: reciter,
-                  startPosition: Duration(milliseconds: item.positionMs),
-                );
-              },
-              child: Padding(
-                padding: const EdgeInsets.all(14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Container(
-                          width: 42,
-                          height: 42,
-                          decoration: BoxDecoration(
-                            color: colorScheme.primaryContainer,
-                            borderRadius: BorderRadius.circular(13),
-                          ),
-                          child: Icon(
-                            isCurrent && audio.isPlaying
-                                ? Icons.pause_rounded
-                                : Icons.play_arrow_rounded,
-                            color: colorScheme.primary,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                surah.fullName,
-                                style: theme.textTheme.titleMedium?.copyWith(
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                '${reciter.displayName} • ${TimeFormatter.formatRelativeTime(item.playedAt)}',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  color: colorScheme.onSurface
-                                      .withValues(alpha: 0.62),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        Text(
-                          TimeFormatter.formatDuration(
-                            Duration(milliseconds: item.positionMs),
-                          ),
-                          style: theme.textTheme.labelMedium?.copyWith(
-                            color: colorScheme.primary,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ],
-                    ),
-                    if (item.durationMs > 0) ...[
-                      const SizedBox(height: 10),
-                      Directionality(
-                        textDirection: TextDirection.ltr,
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(6),
-                          child: LinearProgressIndicator(
-                            value: item.progress,
-                            minHeight: 4,
-                            backgroundColor: colorScheme.primaryContainer
-                                .withValues(alpha: 0.5),
-                            valueColor:
-                                AlwaysStoppedAnimation(colorScheme.primary),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ),
-          ),
-        );
-      },
-    );
-  }
-}
-
-class _EmptyStateView extends StatelessWidget {
-  final IconData icon;
-  final String title;
-  final String subtitle;
-
-  const _EmptyStateView({
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        return SingleChildScrollView(
-          padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 16),
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              minHeight: (constraints.maxHeight - 32).clamp(0.0, double.infinity),
-            ),
-            child: Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    width: 64,
-                    height: 64,
-                    decoration: BoxDecoration(
-                      color: colorScheme.primaryContainer.withValues(alpha: 0.6),
-                      shape: BoxShape.circle,
-                    ),
-                    child: Icon(icon, size: 30, color: colorScheme.primary),
-                  ),
-                  const SizedBox(height: 12),
-                  Text(
-                    title,
-                    textAlign: TextAlign.center,
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    subtitle,
-                    textAlign: TextAlign.center,
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: colorScheme.onSurface.withValues(alpha: 0.62),
-                      height: 1.45,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        );
-      },
-    );
-  }
-}
-
-class _ReadingResumeBar extends StatelessWidget {
-  final LibraryProvider library;
-
-  const _ReadingResumeBar({required this.library});
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
+    final cs = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
 
     final lastPos = library.lastReadingPosition;
-    final bookmarkCount = library.ayahBookmarks.length;
+    final khatmah = library.khatmahPlan;
 
-    final resumeTitle = lastPos != null
-        ? 'متابعة القراءة: ${SurahsData.findByNumber(lastPos.surahNumber).fullName} • ص ${lastPos.pageNumber}'
-        : 'تصفح المصحف والفواصل';
+    final String locationLine;
+    if (lastPos != null) {
+      final surah = SurahsData.findByNumber(lastPos.surahNumber);
+      locationLine = '${surah.fullName} • ص ${lastPos.pageNumber}';
+    } else if (khatmah != null) {
+      final nextPage = khatmah.nextPageToRead;
+      final surah =
+          SurahsData.findByNumber(KhatmahPlan.surahNumberForPage(nextPage));
+      locationLine = '${surah.fullName} • ص $nextPage';
+    } else {
+      locationLine = 'سورة الفاتحة • ابدأ قراءة المصحف الآن';
+    }
 
-    return Row(
-      children: [
-        Expanded(
-          child: Material(
-            color: colorScheme.primaryContainer.withValues(
-              alpha: isDark ? 0.35 : 0.55,
-            ),
-            borderRadius: BorderRadius.circular(13),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(13),
-              onTap: () {
-                if (lastPos != null) {
-                  SurahReaderSheet.show(
-                    context,
-                    initialTabIndex: 0,
-                    initialSurahNumber: lastPos.surahNumber,
-                    initialPageIndex: lastPos.pageIndex,
-                    initialSelectedAyah: lastPos.ayahNumber,
-                  );
-                } else {
-                  SurahReaderSheet.show(
-                    context,
-                    initialTabIndex: 0,
-                    initialSurahNumber: 1,
-                  );
-                }
-              },
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 11,
-                  vertical: 9,
-                ),
+    final double dailyProgress = khatmah?.todayProgress() ?? 0.0;
+    final int dailyPercent = (dailyProgress * 100).round();
+    final String wirdSubtitle = khatmah != null
+        ? 'ورد اليوم: ${khatmah.pagesReadToday()} / ${khatmah.dailyTargetPages} صفحة • $dailyPercent%'
+        : 'اضغط لضبط خطة ختمة يومية (604 صفحات)';
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF101916) : cs.surface,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: cs.outlineVariant),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 40,
+                height: 40,
                 decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(13),
-                  border: Border.all(
-                    color: colorScheme.primary.withValues(alpha: 0.3),
+                  color: cs.primaryContainer,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(
+                  Icons.auto_stories_rounded,
+                  color: cs.primary,
+                  size: 21,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'متابعة القراءة والختمة',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    Text(
+                      locationLine,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: cs.primary,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              FilledButton(
+                style: FilledButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 8,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
                   ),
                 ),
-                child: Row(
+                onPressed: onContinueReading,
+                child: const Text(
+                  'متابعة',
+                  style: TextStyle(fontWeight: FontWeight.w700),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          InkWell(
+            borderRadius: BorderRadius.circular(10),
+            onTap: onOpenKhatmahSettings,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
                   children: [
-                    Icon(
-                      Icons.menu_book_rounded,
-                      size: 16,
-                      color: colorScheme.primary,
-                    ),
-                    const SizedBox(width: 7),
                     Expanded(
                       child: Text(
-                        resumeTitle,
+                        wirdSubtitle,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.labelMedium?.copyWith(
-                          color: colorScheme.primary,
-                          fontWeight: FontWeight.w700,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: cs.onSurface.withValues(alpha: 0.72),
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
                     ),
+                    Text(
+                      khatmah != null ? 'تعديل الختمة' : 'بدء ختمة',
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: cs.secondary,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
                   ],
                 ),
-              ),
-            ),
-          ),
-        ),
-        const SizedBox(width: 8),
-        Material(
-          color: colorScheme.surface,
-          borderRadius: BorderRadius.circular(13),
-          child: InkWell(
-            borderRadius: BorderRadius.circular(13),
-            onTap: () => SurahReaderSheet.show(
-              context,
-              initialTabIndex: 1,
-              initialSurahNumber: lastPos?.surahNumber ?? 1,
-            ),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(13),
-                border: Border.all(
-                  color: bookmarkCount > 0
-                      ? colorScheme.secondary.withValues(alpha: 0.5)
-                      : colorScheme.outlineVariant,
-                ),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    bookmarkCount > 0
-                        ? Icons.bookmarks_rounded
-                        : Icons.bookmarks_outlined,
-                    size: 16,
-                    color: bookmarkCount > 0
-                        ? colorScheme.secondary
-                        : colorScheme.onSurface.withValues(alpha: 0.7),
-                  ),
-                  const SizedBox(width: 5),
-                  Text(
-                    bookmarkCount > 0 ? 'الفواصل ($bookmarkCount)' : 'الفواصل',
-                    style: theme.textTheme.labelMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
-                      color: bookmarkCount > 0
-                          ? colorScheme.secondary
-                          : colorScheme.onSurface.withValues(alpha: 0.78),
+                if (khatmah != null) ...[
+                  const SizedBox(height: 6),
+                  Directionality(
+                    textDirection: TextDirection.ltr,
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(5),
+                      child: LinearProgressIndicator(
+                        value: dailyProgress,
+                        minHeight: 5,
+                        backgroundColor:
+                            cs.primaryContainer.withValues(alpha: 0.5),
+                        valueColor: AlwaysStoppedAnimation(cs.primary),
+                      ),
                     ),
                   ),
                 ],
-              ),
+              ],
             ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }
 
-class _AdhkarAndKhatmahRow extends StatelessWidget {
+class _AdhkarDashboardCard extends StatelessWidget {
+  final AdhkarCategory category;
   final LibraryProvider library;
+  final VoidCallback onOpenAdhkar;
 
-  const _AdhkarAndKhatmahRow({required this.library});
+  const _AdhkarDashboardCard({
+    required this.category,
+    required this.library,
+    required this.onOpenAdhkar,
+  });
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
+    final cs = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
 
-    final isMorning = DateTime.now().hour < 15;
-    final activeCategory =
-        isMorning ? AdhkarCategory.morning : AdhkarCategory.evening;
-    final items = AdhkarData.itemsForCategory(activeCategory);
+    final items = AdhkarData.itemsForCategory(category);
     final progress = library.getAdhkarProgressToday();
-    final completedAdhkar =
+    final completed =
         items.where((i) => (progress[i.id] ?? 0) >= i.targetCount).length;
 
-    final khatmah = library.khatmahPlan;
-    final String khatmahSubtitle;
-    if (khatmah == null) {
-      khatmahSubtitle = 'ابدأ ختمة يومية';
-    } else if (khatmah.isCompleted) {
-      khatmahSubtitle = 'مكتملة 100% ✓';
-    } else {
-      final rem = khatmah.remainingPagesToday();
-      khatmahSubtitle = rem == 0
-          ? 'تم ورد اليوم ✓ • ${khatmah.overallPercent}%'
-          : 'متبقي $rem ص • ${khatmah.overallPercent}%';
-    }
-
-    return Row(
-      children: [
-        // Adhkar & Tasbih Card
-        Expanded(
-          child: Material(
-            color: colorScheme.surface,
-            borderRadius: BorderRadius.circular(13),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(13),
-              onTap: () => AdhkarScreen.open(context),
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 8,
-                ),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(13),
-                  border: Border.all(
-                    color: colorScheme.secondary
-                        .withValues(alpha: isDark ? 0.35 : 0.42),
-                  ),
-                ),
-                child: Row(
-                  children: [
-                    Icon(
-                      activeCategory.icon,
-                      size: 17,
-                      color: colorScheme.secondary,
-                    ),
-                    const SizedBox(width: 7),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            'الأذكار والمسبحة',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.labelMedium?.copyWith(
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                          Text(
-                            completedAdhkar > 0
-                                ? '${activeCategory.shortLabel}: $completedAdhkar/${items.length}'
-                                : 'صباح • مساء • أوفلاين',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              fontSize: 10.5,
-                              color:
-                                  colorScheme.onSurface.withValues(alpha: 0.6),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF101916) : cs.surface,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: cs.secondary.withValues(alpha: isDark ? 0.35 : 0.42),
         ),
-        const SizedBox(width: 8),
-        // Daily Khatmah Tracker Card
-        Expanded(
-          child: Material(
-            color: khatmah != null
-                ? colorScheme.primaryContainer.withValues(
-                    alpha: isDark ? 0.25 : 0.38,
-                  )
-                : colorScheme.surface,
-            borderRadius: BorderRadius.circular(13),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(13),
-              onTap: () => KhatmahSheet.show(context),
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 8,
-                ),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(13),
-                  border: Border.all(
-                    color: khatmah != null
-                        ? colorScheme.primary.withValues(alpha: 0.4)
-                        : colorScheme.outlineVariant,
-                  ),
-                ),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.track_changes_rounded,
-                      size: 17,
-                      color: colorScheme.primary,
-                    ),
-                    const SizedBox(width: 7),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            'ورد الختمة اليومي',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.labelMedium?.copyWith(
-                              fontWeight: FontWeight.w800,
-                              color: colorScheme.primary,
-                            ),
-                          ),
-                          Text(
-                            khatmahSubtitle,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              fontSize: 10.5,
-                              color:
-                                  colorScheme.onSurface.withValues(alpha: 0.65),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _SubtleDedicationFooter extends StatelessWidget {
-  const _SubtleDedicationFooter();
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-    final isDark = theme.brightness == Brightness.dark;
-
-    return Padding(
-      padding: const EdgeInsets.only(top: 8, bottom: 12),
-      child: Material(
-        color: colorScheme.primaryContainer.withValues(
-          alpha: isDark ? 0.25 : 0.45,
-        ),
-        borderRadius: BorderRadius.circular(16),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(16),
-          onTap: () => DedicationSheet.show(context),
-          child: Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 40,
+            height: 40,
             decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(
-                color: colorScheme.secondary.withValues(alpha: 0.28),
-              ),
+              color: cs.secondary.withValues(alpha: 0.14),
+              borderRadius: BorderRadius.circular(12),
             ),
+            child: Icon(
+              category.icon,
+              color: cs.secondary,
+              size: 21,
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
             child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  DedicationSheet.fullDedicationText,
-                  textAlign: TextAlign.center,
+                  '${category.fullTitle} والمسبحة',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                Text(
+                  completed > 0
+                      ? 'أنجزت $completed من ${items.length} ذكراً • أذكار اليوم'
+                      : '${items.length} ذكراً • أذكار اليوم أوفلاين',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.bodySmall?.copyWith(
-                    height: 1.55,
+                    color: cs.onSurface.withValues(alpha: 0.7),
                     fontWeight: FontWeight.w600,
-                    color: colorScheme.onSurface.withValues(alpha: 0.8),
                   ),
                 ),
               ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          OutlinedButton(
+            style: OutlinedButton.styleFrom(
+              visualDensity: VisualDensity.compact,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              foregroundColor: cs.primary,
+              side: BorderSide(color: cs.primary.withValues(alpha: 0.45)),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+            ),
+            onPressed: onOpenAdhkar,
+            child: const Text(
+              'قراءة الأذكار',
+              style: TextStyle(fontWeight: FontWeight.w700),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _QuickFeatureTile extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  const _QuickFeatureTile({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+
+    return Material(
+      color: isDark ? const Color(0xFF101916) : cs.surface,
+      borderRadius: BorderRadius.circular(16),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: cs.outlineVariant),
+          ),
+          child: Row(
+            children: [
+              Icon(icon, size: 20, color: cs.primary),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.labelLarge?.copyWith(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 12.5,
+                      ),
+                    ),
+                    Text(
+                      subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        fontSize: 10.5,
+                        color: cs.onSurface.withValues(alpha: 0.62),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _TopIconBtn extends StatelessWidget {
+  final String tooltip;
+  final IconData icon;
+  final VoidCallback onTap;
+
+  const _TopIconBtn({
+    super.key,
+    required this.tooltip,
+    required this.icon,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: cs.surface,
+        borderRadius: BorderRadius.circular(11),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(11),
+          onTap: onTap,
+          child: Container(
+            width: 35,
+            height: 35,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(11),
+              border: Border.all(color: cs.outlineVariant),
+            ),
+            child: Icon(
+              icon,
+              size: 19,
+              color: cs.onSurface.withValues(alpha: 0.85),
             ),
           ),
         ),

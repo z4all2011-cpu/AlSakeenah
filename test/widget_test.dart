@@ -6,6 +6,7 @@ import 'package:al_sakeenah/data/adhkar_data.dart';
 import 'package:al_sakeenah/data/surah_info_data.dart';
 import 'package:al_sakeenah/data/surahs_data.dart';
 import 'package:al_sakeenah/models/khatmah_plan.dart';
+import 'package:al_sakeenah/models/prayer_settings.dart';
 import 'package:al_sakeenah/models/reading_position.dart';
 import 'package:al_sakeenah/models/reciter.dart';
 import 'package:al_sakeenah/models/reminder_settings.dart';
@@ -14,18 +15,63 @@ import 'package:al_sakeenah/models/surah.dart';
 import 'package:al_sakeenah/models/surah_text.dart';
 import 'package:al_sakeenah/providers/audio_provider.dart';
 import 'package:al_sakeenah/providers/library_provider.dart';
+import 'package:al_sakeenah/providers/theme_provider.dart';
 import 'package:al_sakeenah/services/audio_repository.dart';
 import 'package:al_sakeenah/services/ayah_audio_service.dart';
 import 'package:al_sakeenah/services/ayah_sync_service.dart';
 import 'package:al_sakeenah/services/bulk_download_service.dart';
+import 'package:al_sakeenah/services/prayer_times_service.dart';
 import 'package:al_sakeenah/services/storage_service.dart';
 import 'package:al_sakeenah/services/tafsir_service.dart';
 import 'package:al_sakeenah/services/update_service.dart';
 import 'package:al_sakeenah/utils/time_formatter.dart';
+import 'package:al_sakeenah/widgets/app_drawer.dart';
 import 'package:al_sakeenah/widgets/dedication_sheet.dart';
+import 'package:al_sakeenah/widgets/mini_player.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+class _StubAudioProvider extends ChangeNotifier implements AudioProvider {
+  @override
+  final Surah? currentSurah;
+  @override
+  final Reciter? currentReciter;
+  @override
+  final bool isPlaying;
+  @override
+  final bool isLoading = false;
+  @override
+  final bool hasSleepTimer = false;
+  @override
+  final Duration position = const Duration(seconds: 42);
+  @override
+  final Duration duration = const Duration(minutes: 4);
+
+  _StubAudioProvider({
+    this.currentSurah,
+    this.currentReciter,
+    this.isPlaying = false,
+  });
+
+  @override
+  bool get hasActiveSurah => currentSurah != null && currentReciter != null;
+
+  @override
+  bool get canPlayNext =>
+      currentSurah != null && currentSurah!.number < 114;
+
+  @override
+  Future<void> togglePlayPause() async {}
+
+  @override
+  Future<void> playNext() async {}
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 class _FakeHttpClient extends http.BaseClient {
   final Future<http.Response> Function(Uri url) handler;
@@ -1123,6 +1169,201 @@ $arm64Hash  AlSakeenah-v1.1.0-arm64.apk
         now: DateTime(2027, 1, 6, 8, 0),
       );
       expect(nextMorning, DateTime(2027, 1, 7, 7, 0));
+    });
+  });
+
+  group('PrayerTimesService astronomical calculations & Qibla (v2.0.0)', () {
+    test('calculates accurate ordered offline prayer times for Cairo and Makkah', () {
+      final cairoSettings = PrayerSettings.defaults();
+      final winterDate = DateTime(2027, 1, 1);
+      final times = PrayerTimesService.calculateForDate(winterDate, cairoSettings);
+
+      // Strictly chronological order
+      expect(times.fajr.isBefore(times.sunrise), isTrue);
+      expect(times.sunrise.isBefore(times.dhuhr), isTrue);
+      expect(times.dhuhr.isBefore(times.asr), isTrue);
+      expect(times.asr.isBefore(times.maghrib), isTrue);
+      expect(times.maghrib.isBefore(times.isha), isTrue);
+
+      // Realistic Cairo winter windows (UTC+2, Egyptian General Authority)
+      expect(times.fajr.hour, inInclusiveRange(4, 5));
+      expect(times.sunrise.hour, inInclusiveRange(6, 7));
+      expect(times.dhuhr.hour, inInclusiveRange(11, 12));
+      expect(times.asr.hour, inInclusiveRange(14, 15));
+      expect(times.maghrib.hour, inInclusiveRange(16, 17));
+      expect(times.isha.hour, inInclusiveRange(18, 19));
+
+      // Hanafi Asr is strictly later than Shafi'i Asr
+      final hanafiTimes = PrayerTimesService.calculateForDate(
+        winterDate,
+        cairoSettings.copyWith(madhab: AsrMadhab.hanafi),
+      );
+      expect(hanafiTimes.asr.isAfter(times.asr), isTrue);
+
+      // Umm al-Qura Isha is strictly 90 minutes after Maghrib
+      final makkah = PrayerCitiesData.findById('makkah');
+      final makkahTimes = PrayerTimesService.calculateForDate(
+        winterDate,
+        cairoSettings.copyWith(
+          city: makkah,
+          method: PrayerCalculationMethod.ummAlQura,
+        ),
+      );
+      expect(makkahTimes.isha.difference(makkahTimes.maghrib).inMinutes, 90);
+
+      // Next prayer rollover after Isha points to tomorrow's Fajr
+      final afterIsha = times.isha.add(const Duration(minutes: 30));
+      final snap = PrayerTimesService.resolveNextPrayer(
+        cairoSettings,
+        now: afterIsha,
+      );
+      expect(snap.nextPrayer, PrayerType.fajr);
+      expect(snap.nextTime.day, winterDate.day + 1);
+
+      // Qibla bearing & distance for Cairo (~136° Southeast, ~1286 km)
+      final bearing = PrayerTimesService.computeQiblaBearing(
+        cairoSettings.city.latitude,
+        cairoSettings.city.longitude,
+      );
+      expect(bearing, inInclusiveRange(133.0, 139.0));
+      expect(PrayerTimesService.cardinalDirectionArabic(bearing), 'الجنوب الشرقي');
+
+      final distanceKm = PrayerTimesService.computeDistanceToKaabaKm(
+        cairoSettings.city.latitude,
+        cairoSettings.city.longitude,
+      );
+      expect(distanceKm, inInclusiveRange(1250.0, 1330.0));
+    });
+
+    test('persists selected PrayerCity and alert toggles in StorageService', () async {
+      SharedPreferences.setMockInitialValues({});
+      final storage = await StorageService.init();
+      final riyadh = PrayerCitiesData.findById('riyadh');
+      final updated = storage.prayerSettings.copyWith(
+        city: riyadh,
+        method: PrayerCalculationMethod.ummAlQura,
+        useSound: false,
+        prayerAlertsEnabled: const {
+          'fajr': true,
+          'dhuhr': false,
+          'asr': false,
+          'maghrib': true,
+          'isha': false,
+        },
+      );
+      await storage.savePrayerSettings(updated);
+
+      final reloaded = (await StorageService.init()).prayerSettings;
+      expect(reloaded.city.id, 'riyadh');
+      expect(reloaded.method, PrayerCalculationMethod.ummAlQura);
+      expect(reloaded.useSound, isFalse);
+      expect(reloaded.isAlertEnabled(PrayerType.fajr), isTrue);
+      expect(reloaded.isAlertEnabled(PrayerType.maghrib), isTrue);
+      expect(reloaded.enabledAlertsCount, 2);
+    });
+  });
+
+  group('UI Navigation: AppDrawer & MiniPlayer Surahs List (v2.0.0)', () {
+    testWidgets('opens right-side AppDrawer and renders all 9 ordered items', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final storage = await StorageService.init();
+      final themeProvider = ThemeProvider(storage);
+
+      tester.view.physicalSize = const Size(360, 760);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final scaffoldKey = GlobalKey<ScaffoldState>();
+
+      await tester.pumpWidget(
+        ChangeNotifierProvider<ThemeProvider>.value(
+          value: themeProvider,
+          child: MaterialApp(
+            home: Directionality(
+              textDirection: TextDirection.rtl,
+              child: Scaffold(
+                key: scaffoldKey,
+                drawer: const AppDrawer(),
+                body: Center(
+                  child: IconButton(
+                    key: const Key('open_drawer_btn'),
+                    onPressed: () => scaffoldKey.currentState?.openDrawer(),
+                    icon: const Icon(Icons.menu_rounded),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.byKey(const Key('open_drawer_btn')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('app_main_drawer')), findsOneWidget);
+      expect(find.text('السكينة'), findsOneWidget);
+      expect(find.text('صدقة جارية • مجاني بدون إعلانات'), findsOneWidget);
+      expect(find.text('مواقيت الصلاة والأذان'), findsOneWidget);
+      expect(find.text('المصحف الشريف'), findsOneWidget);
+      expect(find.text('التلاوات والقراء'), findsOneWidget);
+      expect(find.text('أذكار الصباح والمساء والمسبحة'), findsOneWidget);
+      expect(find.text('اتجاه القبلة'), findsOneWidget);
+      expect(find.text('التحميلات والمفضلة'), findsOneWidget);
+      expect(find.text('التذكيرات اللطيفة والويدجت'), findsOneWidget);
+
+      await tester.scrollUntilVisible(
+        find.text('الإهداء وحول التطبيق'),
+        150,
+        scrollable: find.byType(Scrollable).last,
+      );
+      expect(find.text('الإهداء وحول التطبيق'), findsOneWidget);
+    });
+
+    testWidgets('MiniPlayer opens FullPlayer and links "قائمة السور" pill cleanly at 360dp', (tester) async {
+      tester.view.physicalSize = const Size(360, 760);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      var fullPlayerOpened = false;
+      var surahsListOpened = false;
+
+      final audioStub = _StubAudioProvider(
+        currentSurah: SurahsData.findByNumber(2),
+        currentReciter: RecitersConfig.defaultReciter,
+        isPlaying: true,
+      );
+
+      await tester.pumpWidget(
+        ChangeNotifierProvider<AudioProvider>.value(
+          value: audioStub,
+          child: MaterialApp(
+            home: Directionality(
+              textDirection: TextDirection.rtl,
+              child: Scaffold(
+                body: Align(
+                  alignment: Alignment.bottomCenter,
+                  child: MiniPlayer(
+                    showWhenIdle: true,
+                    onOpenFullPlayer: () => fullPlayerOpened = true,
+                    onOpenSurahsList: () => surahsListOpened = true,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      expect(find.text('سورة البقرة'), findsOneWidget);
+      expect(find.text('قائمة السور'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('mini_player_surahs_btn')));
+      await tester.pump();
+      expect(surahsListOpened, isTrue);
+
+      await tester.tap(find.text('سورة البقرة'));
+      await tester.pump();
+      expect(fullPlayerOpened, isTrue);
     });
   });
 }

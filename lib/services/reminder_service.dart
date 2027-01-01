@@ -64,6 +64,25 @@ class ReminderService {
     } catch (_) {}
   }
 
+  static Future<void> schedulePrayerAlarm({
+    required String prayerId,
+    required bool enabled,
+    required int hour,
+    required int minute,
+    required bool useSound,
+  }) async {
+    if (!Platform.isAndroid) return;
+    try {
+      await _channel.invokeMethod<bool>('schedulePrayerAlarm', {
+        'prayerId': prayerId,
+        'enabled': enabled,
+        'hour': hour,
+        'minute': minute,
+        'useSound': useSound,
+      });
+    } catch (_) {}
+  }
+
   static Future<void> sendTestNotification({required bool useSound}) async {
     if (!Platform.isAndroid) return;
     try {
