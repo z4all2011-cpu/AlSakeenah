@@ -495,5 +495,7 @@ class LibraryProvider extends ChangeNotifier {
         useSound: _prayerSettings.useSound,
       );
     }
+
+    await ReminderService.syncOngoingPrayerNotification(_prayerSettings);
   }
 }

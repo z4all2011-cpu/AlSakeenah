@@ -1,7 +1,7 @@
 name: al_sakeenah
 description: "السكينة - تلاوات قرآنية - تطبيق أندرويد هادئ للاستماع إلى القرآن الكريم"
 publish_to: 'none'
-version: 2.0.0+9
+version: 2.1.0+10
 
 environment:
   sdk: ^3.12.0
@@ -43,6 +43,8 @@ flutter_launcher_icons:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/images/player_artwork.png
   fonts:
     - family: UthmanicHafs
       fonts:

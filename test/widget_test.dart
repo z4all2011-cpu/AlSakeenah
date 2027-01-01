@@ -20,17 +20,23 @@ import 'package:al_sakeenah/services/audio_repository.dart';
 import 'package:al_sakeenah/services/ayah_audio_service.dart';
 import 'package:al_sakeenah/services/ayah_sync_service.dart';
 import 'package:al_sakeenah/services/bulk_download_service.dart';
+import 'package:al_sakeenah/services/media_artwork_service.dart';
 import 'package:al_sakeenah/services/prayer_times_service.dart';
+import 'package:al_sakeenah/services/quran_audio_handler.dart';
 import 'package:al_sakeenah/services/storage_service.dart';
 import 'package:al_sakeenah/services/tafsir_service.dart';
 import 'package:al_sakeenah/services/update_service.dart';
+import 'package:al_sakeenah/utils/hijri_date.dart';
 import 'package:al_sakeenah/utils/time_formatter.dart';
 import 'package:al_sakeenah/widgets/app_drawer.dart';
 import 'package:al_sakeenah/widgets/dedication_sheet.dart';
 import 'package:al_sakeenah/widgets/mini_player.dart';
+import 'package:audio_service/audio_service.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:just_audio/just_audio.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -1364,6 +1370,142 @@ $arm64Hash  AlSakeenah-v1.1.0-arm64.apk
       await tester.tap(find.text('سورة البقرة'));
       await tester.pump();
       expect(fullPlayerOpened, isTrue);
+    });
+  });
+
+  group('Lock-Screen Media Controls, PNG Artwork & Hijri Ongoing Notification (v2.1.0)', () {
+    test('QuranAudioHandler.buildPlaybackState always emits complete controls & systemActions', () {
+      final playingState = QuranAudioHandler.buildPlaybackState(
+        previous: PlaybackState(),
+        playing: true,
+        processingState: ProcessingState.ready,
+        position: const Duration(seconds: 30),
+        bufferedPosition: const Duration(minutes: 2),
+        speed: 1.0,
+      );
+
+      expect(playingState.controls.length, 4);
+      expect(playingState.controls[0], MediaControl.skipToPrevious);
+      expect(playingState.controls[1], MediaControl.pause);
+      expect(playingState.controls[2], MediaControl.skipToNext);
+      expect(playingState.controls[3], MediaControl.stop);
+      expect(playingState.androidCompactActionIndices, const [0, 1, 2]);
+      expect(playingState.processingState, AudioProcessingState.ready);
+      expect(playingState.playing, isTrue);
+      expect(
+        playingState.systemActions,
+        containsAll(const {
+          MediaAction.seek,
+          MediaAction.seekForward,
+          MediaAction.seekBackward,
+          MediaAction.play,
+          MediaAction.pause,
+          MediaAction.playPause,
+          MediaAction.skipToNext,
+          MediaAction.skipToPrevious,
+          MediaAction.stop,
+        }),
+      );
+
+      final pausedState = QuranAudioHandler.buildPlaybackState(
+        previous: playingState,
+        playing: false,
+        processingState: ProcessingState.ready,
+        position: const Duration(seconds: 45),
+        bufferedPosition: const Duration(minutes: 2),
+        speed: 1.0,
+      );
+      expect(pausedState.controls[1], MediaControl.play);
+      expect(pausedState.playing, isFalse);
+
+      // Even if player briefly reports idle while active, forceNonIdleWhenActive prevents blank controls
+      final forcedActive = QuranAudioHandler.buildPlaybackState(
+        previous: PlaybackState(),
+        playing: true,
+        processingState: ProcessingState.idle,
+        position: Duration.zero,
+        bufferedPosition: Duration.zero,
+        speed: 1.0,
+        forceNonIdleWhenActive: true,
+      );
+      expect(forcedActive.processingState, isNot(AudioProcessingState.idle));
+      expect(forcedActive.controls, isNotEmpty);
+    });
+
+    test('MediaArtworkService materializes a real file:// PNG URI for MediaItem.artUri', () async {
+      final tempDir = await Directory.systemTemp.createTemp('alsakeenah_art_');
+      try {
+        // Minimal valid PNG header bytes for test verification
+        final fakePng = Uint8List.fromList([
+          0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00,
+        ]);
+        final uri = await MediaArtworkService.ensureArtworkFileUri(
+          supportDirProvider: () async => tempDir,
+          assetLoader: (key) async {
+            expect(key, MediaArtworkService.assetPath);
+            return ByteData.sublistView(fakePng);
+          },
+        );
+
+        expect(uri, isNotNull);
+        expect(uri!.scheme, 'file');
+        expect(uri.path.endsWith('.png'), isTrue);
+        final writtenFile = File.fromUri(uri);
+        expect(await writtenFile.exists(), isTrue);
+        expect(await writtenFile.length(), fakePng.length);
+      } finally {
+        await tempDir.delete(recursive: true);
+      }
+    });
+
+    test('HijriDate calculates accurate Arabic dates and handles ±2 day adjustment', () {
+      // 1 March 2025 -> 1 Ramadan 1446 AH
+      final ramadanStart = HijriDate.fromGregorian(DateTime(2025, 3, 1));
+      expect(ramadanStart.year, 1446);
+      expect(ramadanStart.month, 9);
+      expect(ramadanStart.day, 1);
+      expect(ramadanStart.formattedArabic, '1 رمضان 1446 هـ');
+
+      // 1 Jan 2027 -> 22 Rajab 1448 AH; +1 offset -> 23 Rajab 1448 AH
+      final base = HijriDate.fromGregorian(DateTime(2027, 1, 1));
+      expect(base.year, 1448);
+      expect(base.month, 7);
+      expect(base.day, 22);
+      expect(base.formattedArabic, '22 رجب 1448 هـ');
+
+      final plusOne = HijriDate.fromGregorian(DateTime(2027, 1, 1), dayOffset: 1);
+      expect(plusOne.formattedArabic, '23 رجب 1448 هـ');
+
+      final minusTwo = HijriDate.fromGregorian(DateTime(2027, 1, 1), dayOffset: -2);
+      expect(minusTwo.formattedArabic, '20 رجب 1448 هـ');
+
+      // Clamps out-of-range offsets safely to [-2, +2]
+      final clampedHigh = HijriDate.fromGregorian(DateTime(2027, 1, 1), dayOffset: 10);
+      expect(clampedHigh, HijriDate.fromGregorian(DateTime(2027, 1, 1), dayOffset: 2));
+      final clampedLow = HijriDate.fromGregorian(DateTime(2027, 1, 1), dayOffset: -9);
+      expect(clampedLow, HijriDate.fromGregorian(DateTime(2027, 1, 1), dayOffset: -2));
+    });
+
+    test('persists hijriDayOffset and ongoingPrayerNotificationEnabled in StorageService', () async {
+      SharedPreferences.setMockInitialValues({});
+      final storage = await StorageService.init();
+
+      expect(storage.prayerSettings.hijriDayOffset, 0);
+      expect(storage.prayerSettings.ongoingPrayerNotificationEnabled, isFalse);
+
+      final updated = storage.prayerSettings.copyWith(
+        hijriDayOffset: 1,
+        ongoingPrayerNotificationEnabled: true,
+      );
+      await storage.savePrayerSettings(updated);
+
+      final reloaded = (await StorageService.init()).prayerSettings;
+      expect(reloaded.hijriDayOffset, 1);
+      expect(reloaded.ongoingPrayerNotificationEnabled, isTrue);
+
+      // Verify clamping on copyWith
+      expect(reloaded.copyWith(hijriDayOffset: 5).hijriDayOffset, 2);
+      expect(reloaded.copyWith(hijriDayOffset: -7).hijriDayOffset, -2);
     });
   });
 }

@@ -12,6 +12,7 @@ class BootReceiver : BroadcastReceiver() {
             action == "android.intent.action.QUICKBOOT_POWERON"
         ) {
             ReminderScheduler.rescheduleAllEnabled(context)
+            PrayerOngoingNotificationManager.refreshIfEnabled(context)
         }
     }
 }

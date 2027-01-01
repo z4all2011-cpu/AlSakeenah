@@ -14,6 +14,13 @@ object ReminderConstants {
     const val CHANNEL_SILENT_NAME = "تذكيرات السكينة (صامت)"
     const val CHANNEL_SILENT_DESC = "تذكيرات لطيفة صامتة بدون صوت أو اهتزاز"
 
+    // Dedicated silent ongoing channel for live next-prayer countdown + Hijri date
+    const val CHANNEL_PRAYER_ONGOING_ID = "al_sakeenah_prayer_ongoing"
+    const val CHANNEL_PRAYER_ONGOING_NAME = "العدّ التنازلي للصلاة والتاريخ الهجري"
+    const val CHANNEL_PRAYER_ONGOING_DESC = "شريط إشعار ثابت صامت يعرض الوقت المتبقي للصلاة القادمة والتاريخ الهجري"
+    const val NOTIFICATION_ID_PRAYER_ONGOING = 5301
+    const val ACTION_REFRESH_PRAYER_ONGOING = "com.alsakeenah.al_sakeenah.ACTION_REFRESH_PRAYER_ONGOING"
+
     const val ACTION_FIRE_REMINDER = "com.alsakeenah.al_sakeenah.ACTION_FIRE_REMINDER"
     const val EXTRA_REMINDER_ID = "reminder_id"
     const val EXTRA_REMINDER_TARGET = "reminder_target"

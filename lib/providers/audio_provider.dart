@@ -8,6 +8,7 @@ import '../models/reciter.dart';
 import '../models/sleep_timer_mode.dart';
 import '../models/surah.dart';
 import '../services/audio_repository.dart';
+import '../services/media_artwork_service.dart';
 import '../services/quran_audio_handler.dart';
 import '../services/storage_service.dart';
 import 'library_provider.dart';
@@ -203,14 +204,15 @@ class AudioProvider extends ChangeNotifier {
 
       _currentSourceOrigin = resolved.origin;
 
+      final artworkUri = await MediaArtworkService.ensureArtworkFileUri();
+      if (requestId != _playRequestId) return;
+
       final mediaItem = MediaItem(
         id: '${activeReciter.id}_${surah.paddedNumber}',
         title: surah.fullName,
         artist: activeReciter.displayName,
         album: 'السكينة - تلاوات قرآنية',
-        artUri: Uri.parse(
-          'android.resource://com.alsakeenah.al_sakeenah/mipmap/ic_launcher',
-        ),
+        artUri: artworkUri,
         extras: {
           'surahNumber': surah.number,
           'reciterId': activeReciter.id,

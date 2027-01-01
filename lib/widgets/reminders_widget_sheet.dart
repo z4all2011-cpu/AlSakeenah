@@ -161,6 +161,7 @@ class _RemindersWidgetSheetState extends State<RemindersWidgetSheet> {
     final isDark = theme.brightness == Brightness.dark;
     final library = context.watch<LibraryProvider>();
     final settings = library.reminderSettings;
+    final prayerSettings = library.prayerSettings;
 
     return DraggableScrollableSheet(
       initialChildSize: 0.88,
@@ -250,6 +251,85 @@ class _RemindersWidgetSheetState extends State<RemindersWidgetSheet> {
                     controller: scrollController,
                     padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
                     children: [
+                      // Ongoing Prayer Countdown & Hijri Notification Quick Toggle
+                      Container(
+                        padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+                        decoration: BoxDecoration(
+                          color: prayerSettings.ongoingPrayerNotificationEnabled
+                              ? colorScheme.primaryContainer.withValues(
+                                  alpha: isDark ? 0.32 : 0.52,
+                                )
+                              : colorScheme.surface,
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(
+                            color: prayerSettings.ongoingPrayerNotificationEnabled
+                                ? colorScheme.primary.withValues(alpha: 0.55)
+                                : colorScheme.outlineVariant,
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.timer_outlined,
+                              size: 20,
+                              color: colorScheme.primary,
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'شريط العدّ التنازلي للصلاة والتاريخ الهجري في الإشعارات',
+                                    style: theme.textTheme.bodyMedium?.copyWith(
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 12.5,
+                                    ),
+                                  ),
+                                  Text(
+                                    'إشعار ثابت صامت بالصلاة القادمة بدون استهلاك بطارية',
+                                    style: theme.textTheme.bodySmall?.copyWith(
+                                      color: colorScheme.onSurface
+                                          .withValues(alpha: 0.65),
+                                      fontSize: 11,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Switch.adaptive(
+                              value: prayerSettings
+                                  .ongoingPrayerNotificationEnabled,
+                              onChanged: (enable) async {
+                                if (enable) {
+                                  final granted = await ReminderService
+                                      .ensureNotificationPermission();
+                                  if (!mounted) return;
+                                  if (!granted) {
+                                    ScaffoldMessenger.of(this.context)
+                                        .showSnackBar(
+                                      const SnackBar(
+                                        content: Text(
+                                          'يرجى السماح بإذن الإشعارات لإظهار شريط العدّ التنازلي للصلاة.',
+                                        ),
+                                      ),
+                                    );
+                                    return;
+                                  }
+                                }
+                                await library.updatePrayerSettings(
+                                  prayerSettings.copyWith(
+                                    ongoingPrayerNotificationEnabled: enable,
+                                  ),
+                                );
+                              },
+                            ),
+                          ],
+                        ),
+                      ),
+
+                      const SizedBox(height: 12),
+
                       // Sound vs Silent Mode Switcher + Test Button
                       Container(
                         padding: const EdgeInsets.all(12),

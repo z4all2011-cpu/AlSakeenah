@@ -68,6 +68,11 @@
             android:name=".reminders.ReminderReceiver"
             android:exported="false" />
 
+        <!-- Refreshes optional ongoing prayer countdown + Hijri notification at prayer/midnight transitions -->
+        <receiver
+            android:name=".reminders.PrayerOngoingRefreshReceiver"
+            android:exported="false" />
+
         <!-- Re-schedules enabled reminders automatically after device reboot -->
         <receiver
             android:name=".reminders.BootReceiver"

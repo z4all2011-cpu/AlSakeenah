@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:permission_handler/permission_handler.dart';
+import '../models/prayer_settings.dart';
 import '../models/reminder_settings.dart';
 
 enum WidgetPinResult {
@@ -79,6 +80,25 @@ class ReminderService {
         'hour': hour,
         'minute': minute,
         'useSound': useSound,
+      });
+    } catch (_) {}
+  }
+
+  /// يُزامن الإشعار الثابت الاختياري للعدّ التنازلي للصلاة القادمة والتاريخ الهجري في أندرويد.
+  static Future<void> syncOngoingPrayerNotification(
+    PrayerSettings settings,
+  ) async {
+    if (!Platform.isAndroid) return;
+    try {
+      await _channel.invokeMethod<bool>('syncOngoingPrayerNotification', {
+        'enabled': settings.ongoingPrayerNotificationEnabled,
+        'cityName': settings.city.arabicName,
+        'latitude': settings.city.latitude,
+        'longitude': settings.city.longitude,
+        'utcOffsetHours': settings.city.utcOffsetHours,
+        'method': settings.method.name,
+        'madhab': settings.madhab.name,
+        'hijriDayOffset': settings.hijriDayOffset,
       });
     } catch (_) {}
   }

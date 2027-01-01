@@ -555,12 +555,20 @@ class PrayerSettings {
   /// true = تنبيه بصوت هادئ/أذان، false = إشعار صامت.
   final bool useSound;
 
+  /// تعديل التاريخ الهجري لمطابقة رؤية الهلال (`-2` إلى `+2` يوم).
+  final int hijriDayOffset;
+
+  /// إظهار شريط إشعار ثابت صامت بالعدّ التنازلي للصلاة القادمة والتاريخ الهجري.
+  final bool ongoingPrayerNotificationEnabled;
+
   const PrayerSettings({
     required this.city,
     required this.method,
     this.madhab = AsrMadhab.shafii,
     required this.prayerAlertsEnabled,
     this.useSound = true,
+    this.hijriDayOffset = 0,
+    this.ongoingPrayerNotificationEnabled = false,
   });
 
   factory PrayerSettings.defaults() {
@@ -576,6 +584,8 @@ class PrayerSettings {
         'isha': false,
       },
       useSound: true,
+      hijriDayOffset: 0,
+      ongoingPrayerNotificationEnabled: false,
     );
   }
 
@@ -591,6 +601,8 @@ class PrayerSettings {
     AsrMadhab? madhab,
     Map<String, bool>? prayerAlertsEnabled,
     bool? useSound,
+    int? hijriDayOffset,
+    bool? ongoingPrayerNotificationEnabled,
   }) {
     return PrayerSettings(
       city: city ?? this.city,
@@ -598,6 +610,9 @@ class PrayerSettings {
       madhab: madhab ?? this.madhab,
       prayerAlertsEnabled: prayerAlertsEnabled ?? this.prayerAlertsEnabled,
       useSound: useSound ?? this.useSound,
+      hijriDayOffset: (hijriDayOffset ?? this.hijriDayOffset).clamp(-2, 2),
+      ongoingPrayerNotificationEnabled: ongoingPrayerNotificationEnabled ??
+          this.ongoingPrayerNotificationEnabled,
     );
   }
 
@@ -607,6 +622,8 @@ class PrayerSettings {
         'madhab': madhab.name,
         'prayerAlertsEnabled': prayerAlertsEnabled,
         'useSound': useSound,
+        'hijriDayOffset': hijriDayOffset,
+        'ongoingPrayerNotificationEnabled': ongoingPrayerNotificationEnabled,
       };
 
   factory PrayerSettings.fromJson(Map<String, dynamic> json) {
@@ -636,12 +653,17 @@ class PrayerSettings {
       }
     }
 
+    final rawOffset = (json['hijriDayOffset'] as num?)?.toInt() ?? 0;
+
     return PrayerSettings(
       city: city,
       method: method,
       madhab: madhab,
       prayerAlertsEnabled: alerts,
       useSound: json['useSound'] as bool? ?? true,
+      hijriDayOffset: rawOffset.clamp(-2, 2),
+      ongoingPrayerNotificationEnabled:
+          json['ongoingPrayerNotificationEnabled'] as bool? ?? false,
     );
   }
 }

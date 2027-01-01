@@ -15,6 +15,7 @@ import android.os.Bundle
 import android.os.StatFs
 import android.provider.Settings
 import androidx.core.content.FileProvider
+import com.alsakeenah.al_sakeenah.reminders.PrayerOngoingNotificationManager
 import com.alsakeenah.al_sakeenah.reminders.ReminderConstants
 import com.alsakeenah.al_sakeenah.reminders.ReminderScheduler
 import com.alsakeenah.al_sakeenah.widget.AlSakeenahWidgetProvider
@@ -253,6 +254,29 @@ class MainActivity : AudioServiceActivity() {
                             enabled,
                             hour,
                             minute
+                        )
+                        result.success(true)
+                    }
+
+                    "syncOngoingPrayerNotification" -> {
+                        val enabled = call.argument<Boolean>("enabled") ?: false
+                        val cityName = call.argument<String>("cityName") ?: "القاهرة"
+                        val latitude = call.argument<Double>("latitude") ?: 30.0444
+                        val longitude = call.argument<Double>("longitude") ?: 31.2357
+                        val utcOffsetHours = call.argument<Double>("utcOffsetHours") ?: 2.0
+                        val method = call.argument<String>("method") ?: "egyptian"
+                        val madhab = call.argument<String>("madhab") ?: "shafii"
+                        val hijriDayOffset = call.argument<Int>("hijriDayOffset") ?: 0
+                        PrayerOngoingNotificationManager.saveAndSync(
+                            context = this,
+                            enabled = enabled,
+                            cityName = cityName,
+                            latitude = latitude,
+                            longitude = longitude,
+                            utcOffsetHours = utcOffsetHours,
+                            method = method,
+                            madhab = madhab,
+                            hijriDayOffset = hijriDayOffset
                         )
                         result.success(true)
                     }

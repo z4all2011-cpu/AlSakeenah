@@ -12,6 +12,7 @@ import '../providers/theme_provider.dart';
 import '../services/prayer_times_service.dart';
 import '../services/reminder_service.dart';
 import '../services/update_service.dart';
+import '../utils/hijri_date.dart';
 import '../widgets/app_drawer.dart';
 import '../widgets/dedication_sheet.dart';
 import '../widgets/khatmah_sheet.dart';
@@ -69,6 +70,14 @@ class _HomeScreenState extends State<HomeScreen> {
       final initialTarget = await ReminderService.consumeInitialTarget();
       if (initialTarget != null && initialTarget.isNotEmpty && mounted) {
         _handleReminderTarget(initialTarget);
+      }
+      if (mounted) {
+        final library = context.read<LibraryProvider>();
+        if (library.prayerSettings.ongoingPrayerNotificationEnabled) {
+          await ReminderService.syncOngoingPrayerNotification(
+            library.prayerSettings,
+          );
+        }
       }
     });
   }
@@ -185,6 +194,10 @@ class _HomeScreenState extends State<HomeScreen> {
           prayerSettings,
           now: _now,
         );
+        final hijriDate = HijriDate.fromGregorian(
+          _now,
+          dayOffset: prayerSettings.hijriDayOffset,
+        );
 
         // Dynamic Morning (Fajr -> Asr) vs Evening (Asr -> Fajr) Adhkar selection
         final isMorningWindow = _now.isAfter(todayPrayers.fajr) &&
@@ -290,9 +303,10 @@ class _HomeScreenState extends State<HomeScreen> {
                       child: ListView(
                         padding: const EdgeInsets.fromLTRB(14, 4, 14, 112),
                         children: [
-                          // 1. Hero Prayer Times Card (Emerald + Gold + Live Countdown + 5-Prayer Strip)
+                          // 1. Hero Prayer Times Card (Emerald + Gold + Live Countdown + Hijri Date + 5-Prayer Strip)
                           _HeroPrayerCard(
                             cityName: prayerSettings.city.arabicName,
+                            hijriDateText: hijriDate.formattedArabic,
                             todayPrayers: todayPrayers,
                             nextPrayer: nextPrayer,
                             onTapCard: () => PrayerTimesScreen.open(context),
@@ -412,12 +426,14 @@ class _HomeScreenState extends State<HomeScreen> {
 
 class _HeroPrayerCard extends StatelessWidget {
   final String cityName;
+  final String hijriDateText;
   final DailyPrayerTimes todayPrayers;
   final NextPrayerSnapshot nextPrayer;
   final VoidCallback onTapCard;
 
   const _HeroPrayerCard({
     required this.cityName,
+    required this.hijriDateText,
     required this.todayPrayers,
     required this.nextPrayer,
     required this.onTapCard,
@@ -469,55 +485,70 @@ class _HeroPrayerCard extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // Top Row: City + Details indicator
+              // Top Row: City + Hijri Date
               Row(
                 children: [
-                  Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.13),
-                      borderRadius: BorderRadius.circular(14),
+                  Flexible(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.13),
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.location_on_outlined,
+                            color: Color(0xFFD9B66B),
+                            size: 14,
+                          ),
+                          const SizedBox(width: 4),
+                          Flexible(
+                            child: Text(
+                              cityName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w700,
+                                fontSize: 12,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
+                  ),
+                  const SizedBox(width: 8),
+                  Flexible(
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
+                      mainAxisAlignment: MainAxisAlignment.end,
                       children: [
-                        const Icon(
-                          Icons.location_on_outlined,
-                          color: Color(0xFFD9B66B),
-                          size: 14,
-                        ),
-                        const SizedBox(width: 4),
-                        Text(
-                          cityName,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.w700,
-                            fontSize: 12,
+                        Flexible(
+                          child: Text(
+                            hijriDateText,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Color(0xFFF3DCA0),
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
+                        ),
+                        const SizedBox(width: 2),
+                        const Icon(
+                          Icons.chevron_left_rounded,
+                          color: Color(0xFFD9B66B),
+                          size: 18,
                         ),
                       ],
                     ),
-                  ),
-                  const Spacer(),
-                  const Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        'مواقيت الصلاة',
-                        style: TextStyle(
-                          color: Color(0xFFD2E5DA),
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      SizedBox(width: 2),
-                      Icon(
-                        Icons.chevron_left_rounded,
-                        color: Color(0xFFD9B66B),
-                        size: 18,
-                      ),
-                    ],
                   ),
                 ],
               ),

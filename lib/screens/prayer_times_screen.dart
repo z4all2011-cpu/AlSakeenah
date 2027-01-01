@@ -5,6 +5,7 @@ import '../models/prayer_settings.dart';
 import '../providers/library_provider.dart';
 import '../services/prayer_times_service.dart';
 import '../services/reminder_service.dart';
+import '../utils/hijri_date.dart';
 import '../widgets/reminders_widget_sheet.dart';
 
 /// شاشة مواقيت الصلاة والأذان (100% أوفلاين بالحساب الفلكي المحلي):
@@ -66,6 +67,43 @@ class _PrayerTimesScreenState extends State<PrayerTimesScreen> {
     updatedMap[type.id] = enable;
     await library.updatePrayerSettings(
       current.copyWith(prayerAlertsEnabled: updatedMap),
+    );
+  }
+
+  Future<void> _toggleOngoingNotification(
+    LibraryProvider library,
+    bool enable,
+  ) async {
+    if (enable) {
+      final granted = await ReminderService.ensureNotificationPermission();
+      if (!mounted) return;
+      if (!granted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'يرجى السماح بإذن الإشعارات لإظهار شريط العدّ التنازلي للصلاة والتاريخ الهجري.',
+            ),
+          ),
+        );
+        return;
+      }
+    }
+
+    await library.updatePrayerSettings(
+      library.prayerSettings.copyWith(
+        ongoingPrayerNotificationEnabled: enable,
+      ),
+    );
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        duration: const Duration(seconds: 2),
+        content: Text(
+          enable
+              ? 'تم تفعيل شريط العدّ التنازلي للصلاة والتاريخ الهجري في الإشعارات'
+              : 'تم إيقاف شريط العدّ التنازلي للصلاة من الإشعارات',
+        ),
+      ),
     );
   }
 
@@ -160,6 +198,10 @@ class _PrayerTimesScreenState extends State<PrayerTimesScreen> {
 
     final today = PrayerTimesService.calculateForDate(_now, settings);
     final nextSnap = PrayerTimesService.resolveNextPrayer(settings, now: _now);
+    final hijriDate = HijriDate.fromGregorian(
+      _now,
+      dayOffset: settings.hijriDayOffset,
+    );
 
     return Scaffold(
       appBar: AppBar(
@@ -198,52 +240,73 @@ class _PrayerTimesScreenState extends State<PrayerTimesScreen> {
                 children: [
                   Row(
                     children: [
-                      InkWell(
-                        borderRadius: BorderRadius.circular(12),
-                        onTap: () => _showCityPicker(context, library),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 5,
-                          ),
-                          decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const Icon(
-                                Icons.location_on_outlined,
-                                color: Color(0xFFD9B66B),
-                                size: 15,
-                              ),
-                              const SizedBox(width: 4),
-                              Text(
-                                settings.city.displayLabel,
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 12.5,
+                      Flexible(
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(12),
+                          onTap: () => _showCityPicker(context, library),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(
+                                  Icons.location_on_outlined,
+                                  color: Color(0xFFD9B66B),
+                                  size: 15,
                                 ),
-                              ),
-                              const SizedBox(width: 3),
-                              const Icon(
-                                Icons.keyboard_arrow_down_rounded,
-                                color: Color(0xFFD9B66B),
-                                size: 16,
-                              ),
-                            ],
+                                const SizedBox(width: 4),
+                                Flexible(
+                                  child: Text(
+                                    settings.city.displayLabel,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 12.5,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 3),
+                                const Icon(
+                                  Icons.keyboard_arrow_down_rounded,
+                                  color: Color(0xFFD9B66B),
+                                  size: 16,
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       ),
-                      const Spacer(),
-                      const Text(
-                        'أوفلاين 100%',
-                        style: TextStyle(
-                          color: Color(0xFFD2E5DA),
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 9,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFD9B66B).withValues(alpha: 0.18),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: const Color(0xFFD9B66B).withValues(alpha: 0.4),
+                          ),
+                        ),
+                        child: Text(
+                          hijriDate.formattedArabic,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Color(0xFFF3DCA0),
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w800,
+                          ),
                         ),
                       ),
                     ],
@@ -286,6 +349,72 @@ class _PrayerTimesScreenState extends State<PrayerTimesScreen> {
             ),
 
             const SizedBox(height: 14),
+
+            // Optional Ongoing Prayer Countdown & Hijri Notification Toggle Card
+            Container(
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+              decoration: BoxDecoration(
+                color: settings.ongoingPrayerNotificationEnabled
+                    ? colorScheme.primaryContainer.withValues(
+                        alpha: isDark ? 0.35 : 0.55,
+                      )
+                    : colorScheme.surface,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(
+                  color: settings.ongoingPrayerNotificationEnabled
+                      ? colorScheme.primary.withValues(alpha: 0.6)
+                      : colorScheme.outlineVariant,
+                ),
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    width: 36,
+                    height: 36,
+                    decoration: BoxDecoration(
+                      color: colorScheme.primary.withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Icon(
+                      Icons.timer_outlined,
+                      size: 20,
+                      color: colorScheme.primary,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'شريط العدّ التنازلي للصلاة والتاريخ الهجري في الإشعارات',
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            fontWeight: FontWeight.w800,
+                            fontSize: 13,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          'إشعار ثابت صامت بالعدّاد الحي للصلاة القادمة • صديق للبطارية',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: colorScheme.onSurface.withValues(alpha: 0.65),
+                            fontSize: 11.5,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Switch.adaptive(
+                    key: const Key('ongoing_prayer_notification_switch'),
+                    value: settings.ongoingPrayerNotificationEnabled,
+                    onChanged: (val) => _toggleOngoingNotification(library, val),
+                  ),
+                ],
+              ),
+            ),
+
+            const SizedBox(height: 10),
 
             // Sound Mode Row for Prayer Alerts
             Container(
@@ -395,6 +524,82 @@ class _PrayerTimesScreenState extends State<PrayerTimesScreen> {
                       settings.copyWith(
                         madhab: isHanafi ? AsrMadhab.hanafi : AsrMadhab.shafii,
                       ),
+                    ),
+                  ),
+                  Divider(height: 1, color: colorScheme.outlineVariant),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.calendar_month_outlined,
+                          color: colorScheme.primary,
+                        ),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                'تعديل التاريخ الهجري',
+                                style: TextStyle(fontWeight: FontWeight.w700),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                '${hijriDate.formattedArabic} (${settings.hijriDayOffset == 0 ? 'تلقائي' : settings.hijriDayOffset > 0 ? '+${settings.hijriDayOffset} يوم' : '${settings.hijriDayOffset} يوم'})',
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: colorScheme.onSurface
+                                      .withValues(alpha: 0.68),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            IconButton(
+                              tooltip: 'إنقاص يوم',
+                              visualDensity: VisualDensity.compact,
+                              onPressed: settings.hijriDayOffset > -2
+                                  ? () => library.updatePrayerSettings(
+                                        settings.copyWith(
+                                          hijriDayOffset:
+                                              settings.hijriDayOffset - 1,
+                                        ),
+                                      )
+                                  : null,
+                              icon: const Icon(Icons.remove_circle_outline),
+                            ),
+                            SizedBox(
+                              width: 28,
+                              child: Text(
+                                settings.hijriDayOffset > 0
+                                    ? '+${settings.hijriDayOffset}'
+                                    : '${settings.hijriDayOffset}',
+                                textAlign: TextAlign.center,
+                                style: theme.textTheme.titleSmall?.copyWith(
+                                  fontWeight: FontWeight.w800,
+                                  color: colorScheme.primary,
+                                ),
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: 'زيادة يوم',
+                              visualDensity: VisualDensity.compact,
+                              onPressed: settings.hijriDayOffset < 2
+                                  ? () => library.updatePrayerSettings(
+                                        settings.copyWith(
+                                          hijriDayOffset:
+                                              settings.hijriDayOffset + 1,
+                                        ),
+                                      )
+                                  : null,
+                              icon: const Icon(Icons.add_circle_outline),
+                            ),
+                          ],
+                        ),
+                      ],
                     ),
                   ),
                 ],

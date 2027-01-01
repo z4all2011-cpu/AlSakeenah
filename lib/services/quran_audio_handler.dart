@@ -4,8 +4,8 @@ import 'package:audio_session/audio_session.dart';
 import 'package:just_audio/just_audio.dart';
 
 /// معالج الصوت في الخلفية عبر audio_service و just_audio:
-/// يوفر التحكم من شريط الإشعارات وشاشة القفل وأزرار السماعات،
-/// مع إدارة تلقائية لتركيز الصوت (Audio Focus) عند المكالمات أو فصل السماعة.
+/// يوفر التحكم الكامل من شريط الإشعارات وشاشة القفل (Samsung One UI وأندرويد 8–15)
+/// وأزرار السماعات، مع إدارة تلقائية لتركيز الصوت (Audio Focus) عند المكالمات أو فصل السماعة.
 class QuranAudioHandler extends BaseAudioHandler with SeekHandler {
   final AudioPlayer _player = AudioPlayer();
 
@@ -16,14 +16,79 @@ class QuranAudioHandler extends BaseAudioHandler with SeekHandler {
 
   StreamSubscription<PlaybackEvent>? _eventSub;
   StreamSubscription<PlayerState>? _playerStateSub;
+  StreamSubscription<bool>? _playingSub;
   StreamSubscription<Duration?>? _durationSub;
   StreamSubscription<void>? _noisySub;
   StreamSubscription<AudioInterruptionEvent>? _interruptionSub;
 
   bool _wasPlayingBeforeInterruption = false;
 
+  /// الإجراءات الأساسية المدعومة دائماً في MediaSession (ضرورية لأندرويد 11–15 و One UI).
+  static const Set<MediaAction> supportedSystemActions = {
+    MediaAction.seek,
+    MediaAction.seekForward,
+    MediaAction.seekBackward,
+    MediaAction.play,
+    MediaAction.pause,
+    MediaAction.playPause,
+    MediaAction.skipToNext,
+    MediaAction.skipToPrevious,
+    MediaAction.stop,
+  };
+
+  /// مؤشرات الأزرار الثلاثة في العرض المضغوط: السابق، تشغيل/إيقاف، التالي.
+  static const List<int> compactActionIndices = [0, 1, 2];
+
   QuranAudioHandler() {
     _init();
+  }
+
+  /// دالة نقية لبناء [PlaybackState] كامل وصحيح بحيث لا تفرغ أزرار التحكم أبداً.
+  static PlaybackState buildPlaybackState({
+    required PlaybackState previous,
+    required bool playing,
+    required ProcessingState processingState,
+    required Duration position,
+    required Duration bufferedPosition,
+    required double speed,
+    bool forceNonIdleWhenActive = false,
+  }) {
+    var mappedState = mapProcessingState(processingState);
+    if (forceNonIdleWhenActive && mappedState == AudioProcessingState.idle) {
+      mappedState =
+          playing ? AudioProcessingState.ready : AudioProcessingState.loading;
+    }
+
+    return previous.copyWith(
+      controls: [
+        MediaControl.skipToPrevious,
+        playing ? MediaControl.pause : MediaControl.play,
+        MediaControl.skipToNext,
+        MediaControl.stop,
+      ],
+      systemActions: supportedSystemActions,
+      androidCompactActionIndices: compactActionIndices,
+      processingState: mappedState,
+      playing: playing,
+      updatePosition: position,
+      bufferedPosition: bufferedPosition,
+      speed: speed,
+    );
+  }
+
+  static AudioProcessingState mapProcessingState(ProcessingState state) {
+    switch (state) {
+      case ProcessingState.idle:
+        return AudioProcessingState.idle;
+      case ProcessingState.loading:
+        return AudioProcessingState.loading;
+      case ProcessingState.buffering:
+        return AudioProcessingState.buffering;
+      case ProcessingState.ready:
+        return AudioProcessingState.ready;
+      case ProcessingState.completed:
+        return AudioProcessingState.completed;
+    }
   }
 
   Future<void> _init() async {
@@ -66,10 +131,12 @@ class QuranAudioHandler extends BaseAudioHandler with SeekHandler {
       }
     });
 
-    _eventSub = _player.playbackEventStream.listen(_broadcastState);
+    _eventSub = _player.playbackEventStream.listen((_) => _broadcastState());
+
+    _playingSub = _player.playingStream.listen((_) => _broadcastState());
 
     _playerStateSub = _player.playerStateStream.listen((state) {
-      _broadcastState(_player.playbackEvent);
+      _broadcastState();
       if (state.processingState == ProcessingState.completed) {
         onTrackCompletedCallback?.call();
       }
@@ -104,6 +171,11 @@ class QuranAudioHandler extends BaseAudioHandler with SeekHandler {
     bool autoPlay = true,
   }) async {
     mediaItem.add(item);
+    _broadcastState(
+      processingOverride: ProcessingState.loading,
+      playingOverride: autoPlay,
+      positionOverride: initialPosition ?? Duration.zero,
+    );
 
     final source = isLocalFile
         ? AudioSource.file(uri.toFilePath(), tag: item)
@@ -124,6 +196,8 @@ class QuranAudioHandler extends BaseAudioHandler with SeekHandler {
         await _player.play();
       }
     }
+
+    _broadcastState(forceNonIdleWhenActive: true);
     return loadedDuration;
   }
 
@@ -137,74 +211,73 @@ class QuranAudioHandler extends BaseAudioHandler with SeekHandler {
     if (await session.setActive(true)) {
       await _player.play();
     }
+    _broadcastState(forceNonIdleWhenActive: true);
   }
 
   @override
-  Future<void> pause() => _player.pause();
+  Future<void> pause() async {
+    await _player.pause();
+    _broadcastState(forceNonIdleWhenActive: mediaItem.value != null);
+  }
 
   @override
-  Future<void> seek(Duration position) => _player.seek(position);
+  Future<void> seek(Duration position) async {
+    await _player.seek(position);
+    _broadcastState(
+      positionOverride: position,
+      forceNonIdleWhenActive: mediaItem.value != null,
+    );
+  }
 
   @override
   Future<void> stop() async {
     await _player.stop();
     await onStopCallback?.call();
+    _broadcastState(
+      playingOverride: false,
+      processingOverride: ProcessingState.idle,
+    );
     await super.stop();
   }
 
   @override
   Future<void> skipToNext() async {
+    _broadcastState(forceNonIdleWhenActive: true);
     await onSkipNextCallback?.call();
   }
 
   @override
   Future<void> skipToPrevious() async {
+    _broadcastState(forceNonIdleWhenActive: true);
     await onSkipPreviousCallback?.call();
   }
 
-  void _broadcastState(PlaybackEvent event) {
-    final playing = _player.playing;
+  void _broadcastState({
+    bool? playingOverride,
+    ProcessingState? processingOverride,
+    Duration? positionOverride,
+    bool forceNonIdleWhenActive = false,
+  }) {
+    final playing = playingOverride ?? _player.playing;
+    final procState = processingOverride ?? _player.processingState;
     playbackState.add(
-      playbackState.value.copyWith(
-        controls: [
-          MediaControl.skipToPrevious,
-          playing ? MediaControl.pause : MediaControl.play,
-          MediaControl.skipToNext,
-          MediaControl.stop,
-        ],
-        systemActions: const {
-          MediaAction.seek,
-          MediaAction.seekForward,
-          MediaAction.seekBackward,
-        },
-        androidCompactActionIndices: const [0, 1, 2],
-        processingState: _mapProcessingState(_player.processingState),
+      buildPlaybackState(
+        previous: playbackState.value,
         playing: playing,
-        updatePosition: _player.position,
+        processingState: procState,
+        position: positionOverride ?? _player.position,
         bufferedPosition: _player.bufferedPosition,
         speed: _player.speed,
+        forceNonIdleWhenActive:
+            forceNonIdleWhenActive || (playing && mediaItem.value != null),
       ),
     );
-  }
-
-  AudioProcessingState _mapProcessingState(ProcessingState state) {
-    switch (state) {
-      case ProcessingState.idle:
-        return AudioProcessingState.idle;
-      case ProcessingState.loading:
-        return AudioProcessingState.loading;
-      case ProcessingState.buffering:
-        return AudioProcessingState.buffering;
-      case ProcessingState.ready:
-        return AudioProcessingState.ready;
-      case ProcessingState.completed:
-        return AudioProcessingState.completed;
-    }
   }
 
   Future<void> dispose() async {
     await _eventSub?.cancel();
     await _playerStateSub?.cancel();
+    await _playingSub?.cancel();
     await _durationSub?.cancel();
     await _noisySub?.cancel();
     await _interruptionSub?.cancel();
