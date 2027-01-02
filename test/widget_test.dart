@@ -3,8 +3,10 @@ import 'dart:io';
 import 'package:al_sakeenah/config/app_config.dart';
 import 'package:al_sakeenah/config/reciters_config.dart';
 import 'package:al_sakeenah/data/adhkar_data.dart';
+import 'package:al_sakeenah/data/juz_mapping.dart';
 import 'package:al_sakeenah/data/surah_info_data.dart';
 import 'package:al_sakeenah/data/surahs_data.dart';
+import 'package:al_sakeenah/models/group_khatmah.dart';
 import 'package:al_sakeenah/models/khatmah_plan.dart';
 import 'package:al_sakeenah/models/prayer_settings.dart';
 import 'package:al_sakeenah/models/reading_position.dart';
@@ -16,10 +18,12 @@ import 'package:al_sakeenah/models/surah_text.dart';
 import 'package:al_sakeenah/providers/audio_provider.dart';
 import 'package:al_sakeenah/providers/library_provider.dart';
 import 'package:al_sakeenah/providers/theme_provider.dart';
+import 'package:al_sakeenah/screens/group_khatmah_detail_screen.dart';
 import 'package:al_sakeenah/services/audio_repository.dart';
 import 'package:al_sakeenah/services/ayah_audio_service.dart';
 import 'package:al_sakeenah/services/ayah_sync_service.dart';
 import 'package:al_sakeenah/services/bulk_download_service.dart';
+import 'package:al_sakeenah/services/group_khatmah_service.dart';
 import 'package:al_sakeenah/services/media_artwork_service.dart';
 import 'package:al_sakeenah/services/prayer_times_service.dart';
 import 'package:al_sakeenah/services/quran_audio_handler.dart';
@@ -1506,6 +1510,181 @@ $arm64Hash  AlSakeenah-v1.1.0-arm64.apk
       // Verify clamping on copyWith
       expect(reloaded.copyWith(hijriDayOffset: 5).hijriDayOffset, 2);
       expect(reloaded.copyWith(hijriDayOffset: -7).hijriDayOffset, -2);
+    });
+  });
+
+  group('Group Khatmah: JuzMapping, Code Extraction, Model & 360dp UI (v2.2.0)', () {
+    test('JuzMapping covers all 30 Juz and 60 Hizb in strictly increasing Mushaf page order', () {
+      expect(JuzMapping.juzStarts.length, 30);
+
+      var prevJuzPage = 0;
+      for (var j = 1; j <= 30; j++) {
+        final start = JuzMapping.forJuz(j);
+        expect(start.partNumber, j);
+        expect(start.surahNumber, inInclusiveRange(1, 114));
+        expect(start.ayahNumber, greaterThanOrEqualTo(1));
+        expect(start.mushafPage, greaterThan(prevJuzPage));
+        prevJuzPage = start.mushafPage;
+      }
+
+      // Spot check well-known Madinah Mushaf starts
+      expect(JuzMapping.forJuz(1).surahNumber, 1);
+      expect(JuzMapping.forJuz(2).surahNumber, 2);
+      expect(JuzMapping.forJuz(2).ayahNumber, 142);
+      expect(JuzMapping.forJuz(15).surahNumber, 17);
+      expect(JuzMapping.forJuz(30).surahNumber, 78);
+      expect(JuzMapping.forJuz(30).mushafPage, 582);
+
+      var prevHizbPage = 0;
+      for (var h = 1; h <= 60; h++) {
+        final start = JuzMapping.forHizb(h);
+        expect(start.partNumber, h);
+        expect(start.mushafPage, greaterThan(prevHizbPage));
+        prevHizbPage = start.mushafPage;
+      }
+      expect(JuzMapping.forHizb(30).surahNumber, 18); // Surah Al-Kahf start
+      expect(JuzMapping.forHizb(60).surahNumber, 87); // Surah Al-A'la start
+    });
+
+    test('extractKhatmahCode extracts 6-char codes from WhatsApp invites, deep links, and raw input', () {
+      expect(GroupKhatmahService.extractKhatmahCode('H7K9M2'), 'H7K9M2');
+      expect(GroupKhatmahService.extractKhatmahCode('  h7k9m2 '), 'H7K9M2');
+      expect(
+        GroupKhatmahService.extractKhatmahCode('alsakeenah://khatmah/R4T8W3'),
+        'R4T8W3',
+      );
+      expect(
+        GroupKhatmahService.extractKhatmahCode(
+          'انضم للختمة:\n🔑 كود الدعوة: N5P2X9\nhttps://alsakeenah-khatmah.example.workers.dev/k/N5P2X9',
+        ),
+        'N5P2X9',
+      );
+      expect(
+        GroupKhatmahService.extractKhatmahCode('الكود: B3C6D9'),
+        'B3C6D9',
+      );
+      // Rejects invalid characters (0/O/1/I) or ordinary English words without digits
+      expect(GroupKhatmahService.extractKhatmahCode('PLEASE'), isNull);
+      expect(GroupKhatmahService.extractKhatmahCode('0O1IAB'), isNull);
+      expect(GroupKhatmahService.extractKhatmahCode('مرحبا بكم'), isNull);
+    });
+
+    test('GroupKhatmah JSON round-trip and progress percentage calculation', () {
+      final sampleJson = {
+        'code': 'H7K9M2',
+        'title': 'ختمة العائلة المباركة',
+        'dedication': 'صدقة جارية عن روح الوالد',
+        'partsCount': 30,
+        'creatorName': 'أحمد',
+        'createdAt': 1700000000000,
+        'updatedAt': 1700000100000,
+        'isCreator': true,
+        'parts': List.generate(30, (i) {
+          final num = i + 1;
+          if (num <= 15) {
+            return {
+              'partNumber': num,
+              'status': 'completed',
+              'readerName': 'قارئ $num',
+              'isMine': num == 1,
+              'updatedAt': 1700000050000,
+            };
+          } else if (num == 16) {
+            return {
+              'partNumber': num,
+              'status': 'reading',
+              'readerName': 'أحمد',
+              'isMine': true,
+              'updatedAt': 1700000080000,
+            };
+          }
+          return {
+            'partNumber': num,
+            'status': 'available',
+            'readerName': null,
+            'isMine': false,
+            'updatedAt': 1700000000000,
+          };
+        }),
+      };
+
+      final parsed = GroupKhatmah.fromJson(sampleJson);
+      expect(parsed.code, 'H7K9M2');
+      expect(parsed.completedCount, 15);
+      expect(parsed.readingCount, 1);
+      expect(parsed.availableCount, 14);
+      expect(parsed.progressPercent, 50);
+      expect(parsed.isCompleted, isFalse);
+      expect(parsed.activeReadingPartForMe?.partNumber, 16);
+
+      final roundTrip = GroupKhatmah.fromJson(parsed.toJson());
+      expect(roundTrip.code, parsed.code);
+      expect(roundTrip.completedCount, 15);
+      expect(roundTrip.parts.length, 30);
+    });
+
+    testWidgets('GroupKhatmahDetailScreen renders cleanly at 360dp with zero overflow', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      tester.view.physicalSize = const Size(360, 760);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final sampleKhatmah = GroupKhatmah(
+        code: 'H7K9M2',
+        title: 'ختمة العائلة في شهر رجب',
+        dedication: 'صدقة جارية عن روح المرحوم بإذن الله أمين محمد عمر الفرا',
+        partsCount: 30,
+        creatorName: 'أحمد',
+        createdAt: 1700000000000,
+        updatedAt: 1700000100000,
+        isCreator: true,
+        parts: List.generate(30, (i) {
+          final n = i + 1;
+          return GroupKhatmahPart(
+            partNumber: n,
+            status: n <= 6
+                ? GroupPartStatus.completed
+                : (n == 7 ? GroupPartStatus.reading : GroupPartStatus.available),
+            readerName: n <= 6 ? 'سارة' : (n == 7 ? 'أحمد' : null),
+            isMine: n == 7,
+            updatedAt: 1700000100000,
+          );
+        }),
+      );
+
+      final fakeClient = _FakeHttpClient((url) async {
+        return http.Response.bytes(
+          utf8.encode(jsonEncode({'ok': true, 'khatmah': sampleKhatmah.toJson()})),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      });
+
+      final fakeService = GroupKhatmahService(
+        client: fakeClient,
+        baseUrl: 'https://test.workers.dev',
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Directionality(
+            textDirection: TextDirection.rtl,
+            child: GroupKhatmahDetailScreen(
+              code: 'H7K9M2',
+              initialKhatmah: sampleKhatmah,
+              service: fakeService,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('ختمة العائلة في شهر رجب'), findsOneWidget);
+      expect(find.text('H7K9M2'), findsOneWidget);
+      expect(find.text('6 / 30 جزء مكتمل'), findsOneWidget);
+      expect(find.text('20%'), findsOneWidget);
+      expect(find.text('افتح الجزء 7 في المصحف'), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
   });
 }

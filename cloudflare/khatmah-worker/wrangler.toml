@@ -1,0 +1,8 @@
+name = "alsakeenah-khatmah"
+main = "src/index.js"
+compatibility_date = "2025-01-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "alsakeenah-khatmah-db"
+database_id = "5ec59210-ad3d-4568-8e23-ca1dcab951b9"

@@ -1,13 +1,16 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../providers/theme_provider.dart';
 import '../screens/adhkar_screen.dart';
 import '../screens/downloads_manager_screen.dart';
+import '../screens/group_khatmah_list_screen.dart';
 import '../screens/mushaf_screen.dart';
 import '../screens/prayer_times_screen.dart';
 import '../screens/qibla_screen.dart';
 import '../screens/recitations_screen.dart';
 import '../services/share_service.dart';
+import '../theme/app_theme.dart';
 import 'dedication_sheet.dart';
 import 'reminders_widget_sheet.dart';
 
@@ -28,10 +31,20 @@ class AppDrawer extends StatelessWidget {
     final isDark = theme.brightness == Brightness.dark;
     final themeProvider = context.watch<ThemeProvider>();
 
-    return Drawer(
-      key: const Key('app_main_drawer'),
-      backgroundColor: isDark ? const Color(0xFF070C0A) : colorScheme.surface,
-      child: Column(
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle(
+        statusBarColor: Colors.transparent,
+        statusBarIconBrightness: Brightness.light,
+        statusBarBrightness: Brightness.dark,
+        systemNavigationBarColor:
+            isDark ? AppTheme.darkBackground : AppTheme.lightBackground,
+        systemNavigationBarIconBrightness:
+            isDark ? Brightness.light : Brightness.dark,
+      ),
+      child: Drawer(
+        key: const Key('app_main_drawer'),
+        backgroundColor: isDark ? const Color(0xFF070C0A) : colorScheme.surface,
+        child: Column(
         children: [
           // Deep Emerald Luxurious Header
           Container(
@@ -155,6 +168,15 @@ class AppDrawer extends StatelessWidget {
                       _closeAndRun(context, () => MushafScreen.open(context)),
                 ),
                 _DrawerNavTile(
+                  icon: Icons.groups_rounded,
+                  title: 'الختمة الجماعية',
+                  subtitle: 'شارك ختمة مع العائلة بدون تسجيل دخول',
+                  onTap: () => _closeAndRun(
+                    context,
+                    () => GroupKhatmahListScreen.open(context),
+                  ),
+                ),
+                _DrawerNavTile(
                   icon: Icons.headphones_rounded,
                   title: 'التلاوات والقراء',
                   subtitle: 'فهرس السور الـ 114 والصوتيات',
@@ -253,6 +275,7 @@ class AppDrawer extends StatelessWidget {
             ),
           ),
         ],
+      ),
       ),
     );
   }

@@ -43,7 +43,7 @@ class MainActivity : AudioServiceActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        val target = intent.getStringExtra(ReminderConstants.EXTRA_REMINDER_TARGET)
+        val target = resolveIncomingTarget(intent)
         if (!target.isNullOrBlank()) {
             val ch = remindersChannel
             if (ch != null) {
@@ -55,10 +55,29 @@ class MainActivity : AudioServiceActivity() {
     }
 
     private fun extractReminderTarget(intent: Intent?) {
-        val target = intent?.getStringExtra(ReminderConstants.EXTRA_REMINDER_TARGET)
+        val target = resolveIncomingTarget(intent)
         if (!target.isNullOrBlank()) {
             pendingReminderTarget = target
         }
+    }
+
+    private fun resolveIncomingTarget(intent: Intent?): String? {
+        if (intent == null) return null
+        val reminderTarget = intent.getStringExtra(ReminderConstants.EXTRA_REMINDER_TARGET)
+        if (!reminderTarget.isNullOrBlank()) return reminderTarget
+
+        val data = intent.data
+        if (intent.action == Intent.ACTION_VIEW &&
+            data != null &&
+            data.scheme.equals("alsakeenah", ignoreCase = true) &&
+            data.host.equals("khatmah", ignoreCase = true)
+        ) {
+            val rawCode = data.pathSegments.firstOrNull()?.trim()?.uppercase()
+            if (!rawCode.isNullOrBlank() && rawCode.matches(Regex("^[A-Z0-9]{6}$"))) {
+                return "khatmah_group:$rawCode"
+            }
+        }
+        return null
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {

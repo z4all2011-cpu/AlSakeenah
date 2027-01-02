@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../data/adhkar_data.dart';
 import '../data/surahs_data.dart';
@@ -12,6 +13,7 @@ import '../providers/theme_provider.dart';
 import '../services/prayer_times_service.dart';
 import '../services/reminder_service.dart';
 import '../services/update_service.dart';
+import '../theme/app_theme.dart';
 import '../utils/hijri_date.dart';
 import '../widgets/app_drawer.dart';
 import '../widgets/dedication_sheet.dart';
@@ -20,6 +22,7 @@ import '../widgets/mini_player.dart';
 import '../widgets/update_dialog.dart';
 import 'adhkar_screen.dart';
 import 'full_player_screen.dart';
+import 'group_khatmah_detail_screen.dart';
 import 'mushaf_screen.dart';
 import 'prayer_times_screen.dart';
 import 'qibla_screen.dart';
@@ -44,7 +47,26 @@ class _HomeScreenState extends State<HomeScreen> {
   Timer? _clockTimer;
   DateTime _now = DateTime.now();
   String? _lastShownError;
+  bool _isDrawerOpen = false;
   static bool _didSilentUpdateCheck = false;
+
+  SystemUiOverlayStyle _overlayStyleFor({
+    required bool isDark,
+    required bool drawerOpen,
+  }) {
+    final lightStatusIcons = isDark || drawerOpen;
+    return SystemUiOverlayStyle(
+      statusBarColor: Colors.transparent,
+      statusBarIconBrightness:
+          lightStatusIcons ? Brightness.light : Brightness.dark,
+      statusBarBrightness:
+          lightStatusIcons ? Brightness.dark : Brightness.light,
+      systemNavigationBarColor:
+          isDark ? AppTheme.darkBackground : AppTheme.lightBackground,
+      systemNavigationBarIconBrightness:
+          isDark ? Brightness.light : Brightness.dark,
+    );
+  }
 
   @override
   void initState() {
@@ -84,6 +106,13 @@ class _HomeScreenState extends State<HomeScreen> {
 
   void _handleReminderTarget(String target) {
     if (!mounted) return;
+    if (target.startsWith('khatmah_group:')) {
+      final code = target.substring('khatmah_group:'.length).trim().toUpperCase();
+      if (code.length == 6) {
+        GroupKhatmahDetailScreen.open(context, code: code);
+      }
+      return;
+    }
     switch (target) {
       case 'adhkar_morning':
         AdhkarScreen.open(context, initialCategory: AdhkarCategory.morning);
@@ -205,10 +234,25 @@ class _HomeScreenState extends State<HomeScreen> {
         final activeAdhkarCategory =
             isMorningWindow ? AdhkarCategory.morning : AdhkarCategory.evening;
 
-        return Scaffold(
-          key: _scaffoldKey,
-          drawer: const AppDrawer(),
-          body: SafeArea(
+        final overlayStyle = _overlayStyleFor(
+          isDark: isDark,
+          drawerOpen: _isDrawerOpen,
+        );
+
+        return AnnotatedRegion<SystemUiOverlayStyle>(
+          value: overlayStyle,
+          child: Scaffold(
+            key: _scaffoldKey,
+            drawer: const AppDrawer(),
+            onDrawerChanged: (isOpened) {
+              if (_isDrawerOpen != isOpened) {
+                setState(() => _isDrawerOpen = isOpened);
+              }
+              SystemChrome.setSystemUIOverlayStyle(
+                _overlayStyleFor(isDark: isDark, drawerOpen: isOpened),
+              );
+            },
+            body: SafeArea(
             bottom: false,
             child: Stack(
               children: [
@@ -417,6 +461,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               ],
             ),
+          ),
           ),
         );
       },

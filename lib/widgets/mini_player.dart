@@ -54,7 +54,7 @@ class MiniPlayer extends StatelessWidget {
           child: SafeArea(
             top: false,
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(12, 6, 12, 8),
+              padding: const EdgeInsets.fromLTRB(8, 6, 8, 8),
               child: Material(
                 color: isDark
                     ? const Color(0xFF101916)
@@ -91,27 +91,27 @@ class MiniPlayer extends StatelessWidget {
                           ),
                         Padding(
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 8,
+                            horizontal: 8,
+                            vertical: 7,
                           ),
                           child: Row(
                             children: [
                               Container(
-                                width: 38,
-                                height: 38,
+                                width: 34,
+                                height: 34,
                                 decoration: BoxDecoration(
                                   color: colorScheme.primaryContainer,
-                                  borderRadius: BorderRadius.circular(11),
+                                  borderRadius: BorderRadius.circular(10),
                                 ),
                                 child: Icon(
                                   hasActive && audio.isPlaying
                                       ? Icons.graphic_eq_rounded
                                       : Icons.headphones_rounded,
                                   color: colorScheme.primary,
-                                  size: 20,
+                                  size: 18,
                                 ),
                               ),
-                              const SizedBox(width: 9),
+                              const SizedBox(width: 7),
                               Expanded(
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -129,21 +129,23 @@ class MiniPlayer extends StatelessWidget {
                                             style: theme.textTheme.titleSmall
                                                 ?.copyWith(
                                               fontWeight: FontWeight.w800,
-                                              fontSize: 13,
+                                              fontSize: 12.8,
+                                              height: 1.2,
                                             ),
                                           ),
                                         ),
                                         if (hasActive &&
                                             audio.hasSleepTimer) ...[
-                                          const SizedBox(width: 5),
+                                          const SizedBox(width: 4),
                                           Icon(
                                             Icons.bedtime_rounded,
-                                            size: 13,
+                                            size: 12.5,
                                             color: colorScheme.secondary,
                                           ),
                                         ],
                                       ],
                                     ),
+                                    const SizedBox(height: 1),
                                     Text(
                                       hasActive
                                           ? (audio.duration > Duration.zero
@@ -154,24 +156,25 @@ class MiniPlayer extends StatelessWidget {
                                       overflow: TextOverflow.ellipsis,
                                       style:
                                           theme.textTheme.bodySmall?.copyWith(
-                                        fontSize: 11,
+                                        fontSize: 10.6,
+                                        height: 1.2,
                                         color: colorScheme.onSurface
-                                            .withValues(alpha: 0.68),
+                                            .withValues(alpha: 0.72),
                                       ),
                                     ),
                                   ],
                                 ),
                               ),
                               if (hasActive) ...[
-                                const SizedBox(width: 4),
+                                const SizedBox(width: 3),
                                 Directionality(
                                   textDirection: TextDirection.ltr,
                                   child: Row(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
                                       SizedBox(
-                                        width: 36,
-                                        height: 36,
+                                        width: 33,
+                                        height: 33,
                                         child: FilledButton(
                                           style: FilledButton.styleFrom(
                                             padding: EdgeInsets.zero,
@@ -180,8 +183,8 @@ class MiniPlayer extends StatelessWidget {
                                           onPressed: audio.togglePlayPause,
                                           child: audio.isLoading
                                               ? SizedBox(
-                                                  width: 16,
-                                                  height: 16,
+                                                  width: 15,
+                                                  height: 15,
                                                   child:
                                                       CircularProgressIndicator(
                                                     strokeWidth: 2,
@@ -194,7 +197,7 @@ class MiniPlayer extends StatelessWidget {
                                                       ? Icons.pause_rounded
                                                       : Icons
                                                           .play_arrow_rounded,
-                                                  size: 21,
+                                                  size: 20,
                                                 ),
                                         ),
                                       ),
@@ -202,8 +205,8 @@ class MiniPlayer extends StatelessWidget {
                                         tooltip: 'السورة التالية',
                                         visualDensity: VisualDensity.compact,
                                         constraints: const BoxConstraints(
-                                          minWidth: 32,
-                                          minHeight: 32,
+                                          minWidth: 28,
+                                          minHeight: 28,
                                         ),
                                         padding: EdgeInsets.zero,
                                         onPressed: audio.canPlayNext
@@ -211,7 +214,7 @@ class MiniPlayer extends StatelessWidget {
                                             : null,
                                         icon: const Icon(
                                           Icons.skip_next_rounded,
-                                          size: 22,
+                                          size: 20,
                                         ),
                                       ),
                                     ],
@@ -219,21 +222,21 @@ class MiniPlayer extends StatelessWidget {
                                 ),
                               ],
                               if (onOpenSurahsList != null) ...[
-                                const SizedBox(width: 4),
+                                const SizedBox(width: 3),
                                 Material(
                                   color: colorScheme.primaryContainer,
-                                  borderRadius: BorderRadius.circular(18),
+                                  borderRadius: BorderRadius.circular(16),
                                   child: InkWell(
                                     key: const Key('mini_player_surahs_btn'),
-                                    borderRadius: BorderRadius.circular(18),
+                                    borderRadius: BorderRadius.circular(16),
                                     onTap: onOpenSurahsList,
                                     child: Container(
                                       padding: const EdgeInsets.symmetric(
-                                        horizontal: 9,
-                                        vertical: 6,
+                                        horizontal: 7,
+                                        vertical: 5,
                                       ),
                                       decoration: BoxDecoration(
-                                        borderRadius: BorderRadius.circular(18),
+                                        borderRadius: BorderRadius.circular(16),
                                         border: Border.all(
                                           color: colorScheme.primary
                                               .withValues(alpha: 0.35),
@@ -244,16 +247,16 @@ class MiniPlayer extends StatelessWidget {
                                         children: [
                                           Icon(
                                             Icons.queue_music_rounded,
-                                            size: 14,
+                                            size: 13,
                                             color: colorScheme.primary,
                                           ),
-                                          const SizedBox(width: 4),
+                                          const SizedBox(width: 3),
                                           Text(
                                             'قائمة السور',
                                             style: theme.textTheme.labelSmall
                                                 ?.copyWith(
                                               fontWeight: FontWeight.w800,
-                                              fontSize: 11,
+                                              fontSize: 10.5,
                                               color: colorScheme.primary,
                                             ),
                                           ),

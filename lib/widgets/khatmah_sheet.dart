@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import '../data/surahs_data.dart';
 import '../models/khatmah_plan.dart';
 import '../providers/library_provider.dart';
+import '../screens/group_khatmah_list_screen.dart';
 import 'reminders_widget_sheet.dart';
 import 'surah_reader_sheet.dart';
 
@@ -333,6 +334,24 @@ class _KhatmahSheetState extends State<KhatmahSheet> {
                     ),
                   ),
                 ],
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                  onPressed: () {
+                    Navigator.pop(context);
+                    GroupKhatmahListScreen.open(context);
+                  },
+                  icon: const Icon(Icons.groups_rounded, size: 19),
+                  label: const Text(
+                    'الختمة الجماعية مع العائلة والأصدقاء',
+                    style: TextStyle(fontWeight: FontWeight.w800),
+                  ),
+                ),
               ],
             ),
           ),
