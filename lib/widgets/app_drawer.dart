@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+import '../features/kids/screens/kids_home_screen.dart';
 import '../providers/theme_provider.dart';
 import '../screens/adhkar_screen.dart';
 import '../screens/downloads_manager_screen.dart';
@@ -9,19 +10,52 @@ import '../screens/mushaf_screen.dart';
 import '../screens/prayer_times_screen.dart';
 import '../screens/qibla_screen.dart';
 import '../screens/recitations_screen.dart';
+import '../services/app_update_service.dart';
 import '../services/share_service.dart';
+import '../services/update_service.dart';
 import '../theme/app_theme.dart';
 import 'dedication_sheet.dart';
 import 'reminders_widget_sheet.dart';
+import 'update_dialog.dart';
 
 /// القائمة الجانبية اليمين (RTL Drawer) لتطبيق «السكينة»:
-/// تصميم زمردي داكن فخم يحمل الشعار والاسم والإهداء، مع 9 عناصر مرتبة للوصول السريع.
-class AppDrawer extends StatelessWidget {
+/// تصميم زمردي داكن فخم يحمل الشعار والاسم والإهداء، مع الوصول السريع وركن «براعم السكينة».
+class AppDrawer extends StatefulWidget {
   const AppDrawer({super.key});
+
+  @override
+  State<AppDrawer> createState() => _AppDrawerState();
+}
+
+class _AppDrawerState extends State<AppDrawer> {
+  static Future<QuietUpdateNotice?>? _cachedUpdateFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _cachedUpdateFuture ??= AppUpdateService().checkQuietly();
+  }
 
   void _closeAndRun(BuildContext context, VoidCallback action) {
     Navigator.pop(context);
     action();
+  }
+
+  Future<void> _openUpdateFlow(BuildContext context) async {
+    final updateService = UpdateService();
+    final res = await updateService.checkForUpdate();
+    if (!context.mounted) return;
+    if (res.hasUpdate && res.updateInfo != null) {
+      await UpdateDialog.show(
+        context,
+        updateInfo: res.updateInfo!,
+        updateService: updateService,
+      );
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(res.message)),
+      );
+    }
   }
 
   @override
@@ -177,6 +211,15 @@ class AppDrawer extends StatelessWidget {
                   ),
                 ),
                 _DrawerNavTile(
+                  icon: Icons.child_care_rounded,
+                  title: 'براعم السكينة',
+                  subtitle: 'ركن الأطفال: المصحف المعلّم والقصص والأذكار',
+                  onTap: () => _closeAndRun(
+                    context,
+                    () => KidsHomeScreen.open(context),
+                  ),
+                ),
+                _DrawerNavTile(
                   icon: Icons.headphones_rounded,
                   title: 'التلاوات والقراء',
                   subtitle: 'فهرس السور الـ 114 والصوتيات',
@@ -250,6 +293,50 @@ class AppDrawer extends StatelessWidget {
                     context,
                     () => DedicationSheet.show(context),
                   ),
+                ),
+                // Quiet 7-day Update Badge (shown ONLY in AppDrawer when a newer version exists)
+                FutureBuilder<QuietUpdateNotice?>(
+                  future: _cachedUpdateFuture,
+                  builder: (context, snapshot) {
+                    final notice = snapshot.data;
+                    if (notice == null) return const SizedBox.shrink();
+                    return Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Material(
+                        color: colorScheme.primaryContainer.withValues(alpha: 0.72),
+                        borderRadius: BorderRadius.circular(13),
+                        child: ListTile(
+                          dense: true,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(13),
+                          ),
+                          leading: Icon(
+                            Icons.system_update_rounded,
+                            color: colorScheme.primary,
+                            size: 21,
+                          ),
+                          title: Text(
+                            'يتوفر تحديث جديد للتطبيق (${notice.latestTag})',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              fontWeight: FontWeight.w800,
+                              color: colorScheme.primary,
+                            ),
+                          ),
+                          trailing: Icon(
+                            Icons.chevron_left_rounded,
+                            color: colorScheme.primary,
+                            size: 18,
+                          ),
+                          onTap: () => _closeAndRun(
+                            context,
+                            () => _openUpdateFlow(context),
+                          ),
+                        ),
+                      ),
+                    );
+                  },
                 ),
               ],
             ),
