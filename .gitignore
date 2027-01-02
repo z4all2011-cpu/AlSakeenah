@@ -46,3 +46,6 @@ app.*.map.json
 
 # Local promotional video assets & outputs (do not commit large media files)
 /promo_video/
+
+# Local Wrangler build/cache artifacts
+**/.wrangler/
